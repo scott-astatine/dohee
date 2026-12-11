@@ -1,5 +1,5 @@
-use dohee_context::Message;
 use crate::AgentMode;
+use dohee_context::Message;
 
 #[derive(Debug, Clone)]
 pub enum Action {

@@ -1,14 +1,14 @@
-use anyhow::Result;
-use crossterm::event::KeyEvent;
-use ratatui::{layout::Rect, Frame};
 use crate::action::Action;
 use crate::app::TuiApp;
+use anyhow::Result;
+use crossterm::event::KeyEvent;
+use ratatui::{Frame, layout::Rect};
 
-pub mod header;
-pub mod transcript;
 pub mod composer;
-pub mod status_bar;
+pub mod header;
 pub mod popups;
+pub mod status_bar;
+pub mod transcript;
 
 pub trait Component {
     /// Keyboard input handler mapping hardware keys to actions.

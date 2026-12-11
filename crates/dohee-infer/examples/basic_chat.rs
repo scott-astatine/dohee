@@ -8,7 +8,11 @@ use std::path::PathBuf;
 #[derive(Parser, Debug)]
 struct Args {
     /// Path to GGUF model
-    #[arg(short, long, default_value = "models/qwen2.5-1.5b-instruct-q4_k_m.gguf")]
+    #[arg(
+        short,
+        long,
+        default_value = "models/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+    )]
     model: PathBuf,
 
     /// Text prompt to generate from
@@ -31,8 +35,8 @@ fn main() -> Result<()> {
     let backend = LlamaBackend::init().context("Failed to init llama backend")?;
 
     println!("Loading model from {}...", args.model.display());
-    let model = DoheeModel::new(&backend, &args.model, args.gpu_layers)
-        .context("Failed to load model")?;
+    let model =
+        DoheeModel::new(&backend, &args.model, args.gpu_layers).context("Failed to load model")?;
 
     println!("Vocab size: {}", model.n_vocab());
     println!("Train context size: {}", model.n_ctx_train());
@@ -45,12 +49,17 @@ fn main() -> Result<()> {
     print!("Response: ");
     std::io::stdout().flush()?;
 
-    session.advance(&model, &args.prompt).context("Failed to advance prompt")?;
+    session
+        .advance(&model, &args.prompt)
+        .context("Failed to advance prompt")?;
 
     let mut sampler = default_sampler(1234, 0.7);
 
     let mut token_count = 0;
-    while let Some(piece) = session.sample_next(&model, &mut sampler).context("Failed to sample next token")? {
+    while let Some(piece) = session
+        .sample_next(&model, &mut sampler)
+        .context("Failed to sample next token")?
+    {
         print!("{}", piece);
         std::io::stdout().flush()?;
         token_count += 1;

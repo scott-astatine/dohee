@@ -1,16 +1,16 @@
+use crate::action::Action;
+use crate::app::{InputMode, TuiApp};
+use crate::components::Component;
+use crate::theme::Theme;
 use anyhow::Result;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
+    Frame,
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, List, ListItem, Scrollbar, ScrollbarOrientation, ScrollbarState},
-    Frame,
 };
-use crate::components::Component;
-use crate::app::{TuiApp, InputMode};
-use crate::action::Action;
-use crate::theme::Theme;
 
 pub struct TranscriptComponent {
     theme: Theme,
@@ -66,15 +66,22 @@ impl Component for TranscriptComponent {
                     }
                 }
 
-                let mut lines = vec![
-                    Line::from(Span::styled(prefix, style)),
-                ];
+                let mut lines = vec![Line::from(Span::styled(prefix, style))];
 
-                let is_diff = m.role == "tool" || m.content.contains("diff --git") || m.content.contains("--- a/") || m.content.contains("+++ b/");
+                let is_diff = m.role == "tool"
+                    || m.content.contains("diff --git")
+                    || m.content.contains("--- a/")
+                    || m.content.contains("+++ b/");
                 let mut in_code_block = false;
 
                 for line in m.content.lines() {
-                    lines.push(format_line(line, &mut in_code_block, is_diff, &query, &self.theme));
+                    lines.push(format_line(
+                        line,
+                        &mut in_code_block,
+                        is_diff,
+                        &query,
+                        &self.theme,
+                    ));
                 }
                 lines.push(Line::from("")); // Spacious line gap
 
@@ -86,7 +93,7 @@ impl Component for TranscriptComponent {
         let list = List::new(items)
             .block(Block::default().borders(Borders::NONE))
             .highlight_style(Style::default().bg(Color::Rgb(45, 45, 60)));
-        
+
         f.render_stateful_widget(list, rect, &mut app.list_state);
 
         // 2. Overlay Scrollbar Track
@@ -104,11 +111,7 @@ impl Component for TranscriptComponent {
                 .content_length(app.messages.len())
                 .position(app.list_state.selected().unwrap_or(0));
 
-            f.render_stateful_widget(
-                scrollbar,
-                rect,
-                &mut scrollbar_state,
-            );
+            f.render_stateful_widget(scrollbar, rect, &mut scrollbar_state);
         }
 
         Ok(())
@@ -121,31 +124,37 @@ fn highlight_search(text: &str, query: &str, base_style: Style) -> Line<'static>
     }
     let query_lower = query.to_lowercase();
     let text_lower = text.to_lowercase();
-    
+
     let mut spans = Vec::new();
     let mut last_idx = 0;
-    
+
     while let Some(start_idx) = text_lower[last_idx..].find(&query_lower) {
         let match_start = last_idx + start_idx;
         let match_end = match_start + query.len();
-        
+
         if match_start > last_idx {
-            spans.push(Span::styled(text[last_idx..match_start].to_string(), base_style));
+            spans.push(Span::styled(
+                text[last_idx..match_start].to_string(),
+                base_style,
+            ));
         }
-        
+
         let highlight_style = Style::default()
             .bg(Color::Rgb(249, 226, 175)) // Catppuccin Yellow background
-            .fg(Color::Rgb(17, 17, 27))    // dark text
+            .fg(Color::Rgb(17, 17, 27)) // dark text
             .add_modifier(Modifier::BOLD);
-        spans.push(Span::styled(text[match_start..match_end].to_string(), highlight_style));
-        
+        spans.push(Span::styled(
+            text[match_start..match_end].to_string(),
+            highlight_style,
+        ));
+
         last_idx = match_end;
     }
-    
+
     if last_idx < text.len() {
         spans.push(Span::styled(text[last_idx..].to_string(), base_style));
     }
-    
+
     Line::from(spans)
 }
 
@@ -163,7 +172,9 @@ fn format_line(
         *in_code_block = !*in_code_block;
         return Line::from(Span::styled(
             line.to_string(),
-            Style::default().fg(theme.c_subtext).add_modifier(Modifier::ITALIC),
+            Style::default()
+                .fg(theme.c_subtext)
+                .add_modifier(Modifier::ITALIC),
         ));
     }
 

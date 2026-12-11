@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
@@ -87,7 +87,12 @@ impl ToolRegistry {
                     }
                 }
                 AgentMode::Explore => {
-                    if name == "read_file" || name == "list_dir" || name == "grep" || name == "find_definition" || name == "list_symbols" {
+                    if name == "read_file"
+                        || name == "list_dir"
+                        || name == "grep"
+                        || name == "find_definition"
+                        || name == "list_symbols"
+                    {
                         filtered.register(Arc::clone(tool));
                     }
                 }
@@ -130,14 +135,22 @@ impl Tool for ReadFileTool {
     }
 
     async fn execute(&self, args: Value) -> Result<ToolOutput> {
-        let path_str = args["path"].as_str().context("Missing or invalid 'path' argument")?;
+        let path_str = args["path"]
+            .as_str()
+            .context("Missing or invalid 'path' argument")?;
         let path = Path::new(path_str);
 
         if !path.exists() {
-            return Ok(ToolOutput::new(format!("Error: File '{}' does not exist.", path_str)));
+            return Ok(ToolOutput::new(format!(
+                "Error: File '{}' does not exist.",
+                path_str
+            )));
         }
         if !path.is_file() {
-            return Ok(ToolOutput::new(format!("Error: '{}' is not a file.", path_str)));
+            return Ok(ToolOutput::new(format!(
+                "Error: '{}' is not a file.",
+                path_str
+            )));
         }
 
         let content = fs::read_to_string(path)
@@ -184,19 +197,26 @@ impl Tool for WriteFileTool {
     }
 
     async fn execute(&self, args: Value) -> Result<ToolOutput> {
-        let path_str = args["path"].as_str().context("Missing or invalid 'path' argument")?;
-        let content = args["content"].as_str().context("Missing or invalid 'content' argument")?;
+        let path_str = args["path"]
+            .as_str()
+            .context("Missing or invalid 'path' argument")?;
+        let content = args["content"]
+            .as_str()
+            .context("Missing or invalid 'content' argument")?;
         let path = Path::new(path_str);
 
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("Failed to create parent directories for '{}'", path_str))?;
+            fs::create_dir_all(parent).with_context(|| {
+                format!("Failed to create parent directories for '{}'", path_str)
+            })?;
         }
 
-        fs::write(path, content)
-            .with_context(|| format!("Failed to write file '{}'", path_str))?;
+        fs::write(path, content).with_context(|| format!("Failed to write file '{}'", path_str))?;
 
-        Ok(ToolOutput::new(format!("Success: File '{}' written successfully.", path_str)))
+        Ok(ToolOutput::new(format!(
+            "Success: File '{}' written successfully.",
+            path_str
+        )))
     }
 }
 
@@ -235,13 +255,22 @@ impl Tool for EditFileTool {
     }
 
     async fn execute(&self, args: Value) -> Result<ToolOutput> {
-        let path_str = args["path"].as_str().context("Missing or invalid 'path' argument")?;
-        let find = args["find"].as_str().context("Missing or invalid 'find' argument")?;
-        let replace = args["replace"].as_str().context("Missing or invalid 'replace' argument")?;
+        let path_str = args["path"]
+            .as_str()
+            .context("Missing or invalid 'path' argument")?;
+        let find = args["find"]
+            .as_str()
+            .context("Missing or invalid 'find' argument")?;
+        let replace = args["replace"]
+            .as_str()
+            .context("Missing or invalid 'replace' argument")?;
         let path = Path::new(path_str);
 
         if !path.exists() {
-            return Ok(ToolOutput::new(format!("Error: File '{}' does not exist.", path_str)));
+            return Ok(ToolOutput::new(format!(
+                "Error: File '{}' does not exist.",
+                path_str
+            )));
         }
 
         let content = fs::read_to_string(path)
@@ -249,17 +278,25 @@ impl Tool for EditFileTool {
 
         let count = content.matches(find).count();
         if count == 0 {
-            return Ok(ToolOutput::new("Error: The 'find' text block was not found in the file.".to_string()));
+            return Ok(ToolOutput::new(
+                "Error: The 'find' text block was not found in the file.".to_string(),
+            ));
         }
         if count > 1 {
-            return Ok(ToolOutput::new(format!("Error: The 'find' block is ambiguous (found {} occurrences).", count)));
+            return Ok(ToolOutput::new(format!(
+                "Error: The 'find' block is ambiguous (found {} occurrences).",
+                count
+            )));
         }
 
         let updated = content.replace(find, replace);
         fs::write(path, updated)
             .with_context(|| format!("Failed to save edited file '{}'", path_str))?;
 
-        Ok(ToolOutput::new(format!("Success: File '{}' edited successfully.", path_str)))
+        Ok(ToolOutput::new(format!(
+            "Success: File '{}' edited successfully.",
+            path_str
+        )))
     }
 }
 
@@ -293,10 +330,16 @@ impl Tool for ListDirTool {
         let path = Path::new(path_str);
 
         if !path.exists() {
-            return Ok(ToolOutput::new(format!("Error: Directory '{}' does not exist.", path_str)));
+            return Ok(ToolOutput::new(format!(
+                "Error: Directory '{}' does not exist.",
+                path_str
+            )));
         }
         if !path.is_dir() {
-            return Ok(ToolOutput::new(format!("Error: '{}' is not a directory.", path_str)));
+            return Ok(ToolOutput::new(format!(
+                "Error: '{}' is not a directory.",
+                path_str
+            )));
         }
 
         let entries = fs::read_dir(path)
@@ -309,7 +352,12 @@ impl Tool for ListDirTool {
             let name = entry.file_name().to_string_lossy().into_owned();
             let meta = entry.metadata()?;
             let type_str = if meta.is_dir() { "DIR " } else { "FILE" };
-            output.push_str(&format!("  [{}] {} ({} bytes)\n", type_str, name, meta.len()));
+            output.push_str(&format!(
+                "  [{}] {} ({} bytes)\n",
+                type_str,
+                name,
+                meta.len()
+            ));
         }
 
         Ok(ToolOutput::new(output))
@@ -355,22 +403,31 @@ impl Tool for GrepTool {
     }
 
     async fn execute(&self, args: Value) -> Result<ToolOutput> {
-        let pattern = args["pattern"].as_str().context("Missing or invalid 'pattern' argument")?;
+        let pattern = args["pattern"]
+            .as_str()
+            .context("Missing or invalid 'pattern' argument")?;
         let path_str = args["path"].as_str().unwrap_or(".");
         let path = Path::new(path_str);
 
         if !path.exists() {
-            return Ok(ToolOutput::new(format!("Error: Path '{}' does not exist.", path_str)));
+            return Ok(ToolOutput::new(format!(
+                "Error: Path '{}' does not exist.",
+                path_str
+            )));
         }
 
         let include_matcher = if let Some(g) = args["include_glob"].as_str() {
-            globset::Glob::new(g).ok().map(|glob| glob.compile_matcher())
+            globset::Glob::new(g)
+                .ok()
+                .map(|glob| glob.compile_matcher())
         } else {
             None
         };
 
         let exclude_matcher = if let Some(g) = args["exclude_glob"].as_str() {
-            globset::Glob::new(g).ok().map(|glob| glob.compile_matcher())
+            globset::Glob::new(g)
+                .ok()
+                .map(|glob| glob.compile_matcher())
         } else {
             None
         };
@@ -379,7 +436,11 @@ impl Tool for GrepTool {
         let mut match_count = 0;
         let max_matches = 100;
 
-        for entry in ignore::WalkBuilder::new(path).hidden(false).parents(true).build() {
+        for entry in ignore::WalkBuilder::new(path)
+            .hidden(false)
+            .parents(true)
+            .build()
+        {
             let entry = match entry {
                 Ok(e) => e,
                 Err(_) => continue,
@@ -400,7 +461,12 @@ impl Tool for GrepTool {
                 if let Ok(content) = fs::read_to_string(entry_path) {
                     for (line_num, line) in content.lines().enumerate() {
                         if line.contains(pattern) {
-                            results.push_str(&format!("{}:{}: {}\n", entry_path.display(), line_num + 1, line));
+                            results.push_str(&format!(
+                                "{}:{}: {}\n",
+                                entry_path.display(),
+                                line_num + 1,
+                                line
+                            ));
                             match_count += 1;
                             if match_count >= max_matches {
                                 results.push_str(&format!("\n... [{} matches reached, remaining matches not shown. Narrow your search with a glob filter]\n", max_matches));
@@ -462,7 +528,9 @@ impl Tool for RunShellTool {
     }
 
     async fn execute(&self, args: Value) -> Result<ToolOutput> {
-        let command_str = args["command"].as_str().context("Missing or invalid 'command' argument")?;
+        let command_str = args["command"]
+            .as_str()
+            .context("Missing or invalid 'command' argument")?;
         let cwd_str = args["cwd"].as_str();
 
         let mut cmd = Command::new("sh");
@@ -487,7 +555,9 @@ impl Tool for RunShellTool {
             }
         }
 
-        let output = cmd.output().with_context(|| format!("Failed to spawn shell for command '{}'", command_str))?;
+        let output = cmd
+            .output()
+            .with_context(|| format!("Failed to spawn shell for command '{}'", command_str))?;
 
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -542,18 +612,26 @@ impl Tool for FindDefinitionTool {
     }
 
     async fn execute(&self, args: Value) -> Result<ToolOutput> {
-        let symbol = args["symbol"].as_str().context("Missing or invalid 'symbol' argument")?;
+        let symbol = args["symbol"]
+            .as_str()
+            .context("Missing or invalid 'symbol' argument")?;
         let path_str = args["path"].as_str().unwrap_or(".");
         let path = Path::new(path_str);
 
         let mut parser = tree_sitter::Parser::new();
         let language = tree_sitter_rust::language();
-        parser.set_language(&language).context("Error loading Rust grammar")?;
+        parser
+            .set_language(&language)
+            .context("Error loading Rust grammar")?;
 
         let mut results = String::new();
         let mut count = 0;
 
-        for entry in ignore::WalkBuilder::new(path).hidden(false).parents(false).build() {
+        for entry in ignore::WalkBuilder::new(path)
+            .hidden(false)
+            .parents(false)
+            .build()
+        {
             let entry = match entry {
                 Ok(e) => e,
                 Err(_) => continue,
@@ -563,11 +641,24 @@ impl Tool for FindDefinitionTool {
                 if let Ok(source) = fs::read_to_string(entry_path) {
                     if let Some(tree) = parser.parse(&source, None) {
                         let root = tree.root_node();
-                        fn walk_def(node: tree_sitter::Node, source: &str, symbol: &str, entry_path: &Path, results: &mut String, count: &mut usize) {
+                        fn walk_def(
+                            node: tree_sitter::Node,
+                            source: &str,
+                            symbol: &str,
+                            entry_path: &Path,
+                            results: &mut String,
+                            count: &mut usize,
+                        ) {
                             let kind = node.kind();
-                            if kind == "struct_item" || kind == "function_item" || kind == "fn_item" || kind == "enum_item" || kind == "trait_item" {
+                            if kind == "struct_item"
+                                || kind == "function_item"
+                                || kind == "fn_item"
+                                || kind == "enum_item"
+                                || kind == "trait_item"
+                            {
                                 if let Some(name_node) = node.child_by_field_name("name") {
-                                    let name = &source[name_node.start_byte()..name_node.end_byte()];
+                                    let name =
+                                        &source[name_node.start_byte()..name_node.end_byte()];
                                     if name == symbol {
                                         let range = node.range();
                                         results.push_str(&format!(
@@ -593,7 +684,10 @@ impl Tool for FindDefinitionTool {
         }
 
         if count == 0 {
-            Ok(ToolOutput::new(format!("No AST definition found for symbol '{}'.", symbol)))
+            Ok(ToolOutput::new(format!(
+                "No AST definition found for symbol '{}'.",
+                symbol
+            )))
         } else {
             Ok(ToolOutput::new(results))
         }
@@ -627,19 +721,28 @@ impl Tool for ListSymbolsTool {
     }
 
     async fn execute(&self, args: Value) -> Result<ToolOutput> {
-        let path_str = args["path"].as_str().context("Missing or invalid 'path' argument")?;
+        let path_str = args["path"]
+            .as_str()
+            .context("Missing or invalid 'path' argument")?;
         let path = Path::new(path_str);
 
         if !path.exists() {
-            return Ok(ToolOutput::new(format!("Error: File '{}' does not exist.", path_str)));
+            return Ok(ToolOutput::new(format!(
+                "Error: File '{}' does not exist.",
+                path_str
+            )));
         }
 
         let source = fs::read_to_string(path)?;
         let mut parser = tree_sitter::Parser::new();
         let language = tree_sitter_rust::language();
-        parser.set_language(&language).context("Error loading Rust grammar")?;
+        parser
+            .set_language(&language)
+            .context("Error loading Rust grammar")?;
 
-        let tree = parser.parse(&source, None).context("Failed to parse file AST")?;
+        let tree = parser
+            .parse(&source, None)
+            .context("Failed to parse file AST")?;
         let root = tree.root_node();
 
         let mut output = String::new();
@@ -648,10 +751,23 @@ impl Tool for ListSymbolsTool {
         let mut cursor = root.walk();
         for child in root.children(&mut cursor) {
             let kind = child.kind();
-            if kind == "struct_item" || kind == "function_item" || kind == "fn_item" || kind == "enum_item" || kind == "trait_item" || kind == "impl_item" {
+            if kind == "struct_item"
+                || kind == "function_item"
+                || kind == "fn_item"
+                || kind == "enum_item"
+                || kind == "trait_item"
+                || kind == "impl_item"
+            {
                 let range = child.range();
-                let snippet = source[child.start_byte()..child.end_byte()].lines().next().unwrap_or("");
-                output.push_str(&format!("  Line {}: {}\n", range.start_point.row + 1, snippet));
+                let snippet = source[child.start_byte()..child.end_byte()]
+                    .lines()
+                    .next()
+                    .unwrap_or("");
+                output.push_str(&format!(
+                    "  Line {}: {}\n",
+                    range.start_point.row + 1,
+                    snippet
+                ));
             }
         }
 
@@ -686,13 +802,22 @@ impl Tool for WebSearchTool {
     }
 
     async fn execute(&self, args: Value) -> Result<ToolOutput> {
-        let query = args["query"].as_str().context("Missing or invalid 'query' argument")?;
+        let query = args["query"]
+            .as_str()
+            .context("Missing or invalid 'query' argument")?;
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .build()?;
 
-        let url = format!("https://html.duckduckgo.com/html/?q={}", urlencoding::encode(query));
-        let res = client.get(&url).header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)").send().await;
+        let url = format!(
+            "https://html.duckduckgo.com/html/?q={}",
+            urlencoding::encode(query)
+        );
+        let res = client
+            .get(&url)
+            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)")
+            .send()
+            .await;
 
         match res {
             Ok(resp) => {
@@ -700,7 +825,10 @@ impl Tool for WebSearchTool {
                 let markdown = html2md::parse_html(&body);
                 let limit = 4000;
                 if markdown.len() > limit {
-                    Ok(ToolOutput::new_truncated(markdown[..limit].to_string(), markdown.len()))
+                    Ok(ToolOutput::new_truncated(
+                        markdown[..limit].to_string(),
+                        markdown.len(),
+                    ))
                 } else {
                     Ok(ToolOutput::new(markdown))
                 }
@@ -737,12 +865,18 @@ impl Tool for WebFetchTool {
     }
 
     async fn execute(&self, args: Value) -> Result<ToolOutput> {
-        let url_str = args["url"].as_str().context("Missing or invalid 'url' argument")?;
+        let url_str = args["url"]
+            .as_str()
+            .context("Missing or invalid 'url' argument")?;
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(15))
             .build()?;
 
-        let res = client.get(url_str).header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)").send().await;
+        let res = client
+            .get(url_str)
+            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64)")
+            .send()
+            .await;
 
         match res {
             Ok(resp) => {
@@ -750,7 +884,10 @@ impl Tool for WebFetchTool {
                 let markdown = html2md::parse_html(&body);
                 let limit = 8000;
                 if markdown.len() > limit {
-                    Ok(ToolOutput::new_truncated(markdown[..limit].to_string(), markdown.len()))
+                    Ok(ToolOutput::new_truncated(
+                        markdown[..limit].to_string(),
+                        markdown.len(),
+                    ))
                 } else {
                     Ok(ToolOutput::new(markdown))
                 }
@@ -826,19 +963,26 @@ mod tests {
     async fn test_ast_tools() -> Result<()> {
         let dir = tempdir()?;
         let file_path = dir.path().join("sample.rs");
-        fs::write(&file_path, "pub struct SampleStruct;\npub fn sample_function() {}\n")?;
+        fs::write(
+            &file_path,
+            "pub struct SampleStruct;\npub fn sample_function() {}\n",
+        )?;
 
         let def_tool = FindDefinitionTool;
-        let def_res = def_tool.execute(json!({
-            "symbol": "SampleStruct",
-            "path": dir.path().to_string_lossy()
-        })).await?;
+        let def_res = def_tool
+            .execute(json!({
+                "symbol": "SampleStruct",
+                "path": dir.path().to_string_lossy()
+            }))
+            .await?;
         assert!(def_res.content.contains("Definition of 'SampleStruct'"));
 
         let sym_tool = ListSymbolsTool;
-        let sym_res = sym_tool.execute(json!({
-            "path": file_path.to_string_lossy()
-        })).await?;
+        let sym_res = sym_tool
+            .execute(json!({
+                "path": file_path.to_string_lossy()
+            }))
+            .await?;
         assert!(sym_res.content.contains("struct SampleStruct"));
         assert!(sym_res.content.contains("fn sample_function"));
 

@@ -1,3 +1,3 @@
-model_path = "models/Gemma-4e3bu-ag.gguf"
+model_path = "models/LFM2.5Q4UC.gguf"
 backend = "cuda"
 sandbox_policy = "DangerFullAccess"

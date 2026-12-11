@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use dohee_context::{Message, Session};
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use std::path::Path;
 
 pub struct Store {
@@ -11,31 +11,39 @@ impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let conn = Connection::open(path).context("Failed to open SQLite database")?;
         let mut store = Self { conn };
-        store.init_db().context("Failed to initialize database schema")?;
+        store
+            .init_db()
+            .context("Failed to initialize database schema")?;
         Ok(store)
     }
 
     pub fn open_in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory().context("Failed to open in-memory SQLite database")?;
+        let conn =
+            Connection::open_in_memory().context("Failed to open in-memory SQLite database")?;
         let mut store = Self { conn };
-        store.init_db().context("Failed to initialize database schema")?;
+        store
+            .init_db()
+            .context("Failed to initialize database schema")?;
         Ok(store)
     }
 
     fn init_db(&mut self) -> Result<()> {
         // Create sessions table
-        self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS sessions (
+        self.conn
+            .execute(
+                "CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY,
                 created_at INTEGER NOT NULL,
                 compaction_generation INTEGER NOT NULL DEFAULT 0
             )",
-            [],
-        ).context("Failed to create sessions table")?;
+                [],
+            )
+            .context("Failed to create sessions table")?;
 
         // Create messages table
-        self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS messages (
+        self.conn
+            .execute(
+                "CREATE TABLE IF NOT EXISTS messages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 session_id TEXT NOT NULL,
                 role TEXT NOT NULL,
@@ -44,23 +52,27 @@ impl Store {
                 timestamp INTEGER NOT NULL,
                 FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
             )",
-            [],
-        ).context("Failed to create messages table")?;
+                [],
+            )
+            .context("Failed to create messages table")?;
 
         // Create symbols_index table
-        self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS symbols_index (
+        self.conn
+            .execute(
+                "CREATE TABLE IF NOT EXISTS symbols_index (
                 file_path TEXT PRIMARY KEY,
                 content_hash TEXT NOT NULL,
                 symbols_json TEXT NOT NULL,
                 updated_at INTEGER NOT NULL
             )",
-            [],
-        ).context("Failed to create symbols_index table")?;
+                [],
+            )
+            .context("Failed to create symbols_index table")?;
 
         // Create file_snapshots table
-        self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS file_snapshots (
+        self.conn
+            .execute(
+                "CREATE TABLE IF NOT EXISTS file_snapshots (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 session_id TEXT NOT NULL,
                 file_path TEXT NOT NULL,
@@ -68,14 +80,18 @@ impl Store {
                 snapshot_type TEXT NOT NULL,
                 timestamp INTEGER NOT NULL
             )",
-            [],
-        ).context("Failed to create file_snapshots table")?;
+                [],
+            )
+            .context("Failed to create file_snapshots table")?;
 
         Ok(())
     }
 
     pub fn save_session(&mut self, session_id: &str, session: &Session) -> Result<()> {
-        let tx = self.conn.transaction().context("Failed to begin database transaction")?;
+        let tx = self
+            .conn
+            .transaction()
+            .context("Failed to begin database transaction")?;
 
         // Save session record
         tx.execute(
@@ -87,7 +103,8 @@ impl Store {
         tx.execute(
             "DELETE FROM messages WHERE session_id = ?1",
             params![session_id],
-        ).context("Failed to purge old messages")?;
+        )
+        .context("Failed to purge old messages")?;
 
         // Insert fresh message batch
         let now = std::time::SystemTime::now()
@@ -108,14 +125,16 @@ impl Store {
             ).context("Failed to insert message")?;
         }
 
-        tx.commit().context("Failed to commit database transaction")?;
+        tx.commit()
+            .context("Failed to commit database transaction")?;
         Ok(())
     }
 
     pub fn load_session(&self, session_id: &str) -> Result<Option<Session>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT created_at, compaction_generation FROM sessions WHERE id = ?1"
-        ).context("Failed to prepare session SELECT statement")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT created_at, compaction_generation FROM sessions WHERE id = ?1")
+            .context("Failed to prepare session SELECT statement")?;
 
         let mut session_rows = stmt.query_map(params![session_id], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?))
@@ -124,12 +143,16 @@ impl Store {
         let Some(row_res) = session_rows.next() else {
             return Ok(None);
         };
-        let (created_at, compaction_generation) = row_res.context("Failed to parse session metadata row")?;
+        let (created_at, compaction_generation) =
+            row_res.context("Failed to parse session metadata row")?;
 
         // Load messages ordered by id
-        let mut stmt = self.conn.prepare(
-            "SELECT role, content, name FROM messages WHERE session_id = ?1 ORDER BY id ASC"
-        ).context("Failed to prepare messages SELECT statement")?;
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT role, content, name FROM messages WHERE session_id = ?1 ORDER BY id ASC",
+            )
+            .context("Failed to prepare messages SELECT statement")?;
 
         let message_rows = stmt.query_map(params![session_id], |row| {
             Ok(Message {
@@ -152,9 +175,10 @@ impl Store {
     }
 
     pub fn list_sessions(&self) -> Result<Vec<(String, u64)>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, created_at FROM sessions ORDER BY created_at DESC"
-        ).context("Failed to prepare list SELECT statement")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, created_at FROM sessions ORDER BY created_at DESC")
+            .context("Failed to prepare list SELECT statement")?;
 
         let rows = stmt.query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as u64))
@@ -167,7 +191,12 @@ impl Store {
         Ok(list)
     }
 
-    pub fn save_symbol_index(&mut self, file_path: &str, content_hash: &str, symbols_json: &str) -> Result<()> {
+    pub fn save_symbol_index(
+        &mut self,
+        file_path: &str,
+        content_hash: &str,
+        symbols_json: &str,
+    ) -> Result<()> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -181,9 +210,10 @@ impl Store {
     }
 
     pub fn get_symbol_index(&self, file_path: &str) -> Result<Option<(String, String)>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT content_hash, symbols_json FROM symbols_index WHERE file_path = ?1"
-        ).context("Failed to prepare symbol index SELECT statement")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT content_hash, symbols_json FROM symbols_index WHERE file_path = ?1")
+            .context("Failed to prepare symbol index SELECT statement")?;
 
         let mut rows = stmt.query_map(params![file_path], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -196,7 +226,13 @@ impl Store {
         }
     }
 
-    pub fn save_file_snapshot(&mut self, session_id: &str, file_path: &str, content: &str, snapshot_type: &str) -> Result<()> {
+    pub fn save_file_snapshot(
+        &mut self,
+        session_id: &str,
+        file_path: &str,
+        content: &str,
+        snapshot_type: &str,
+    ) -> Result<()> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -209,7 +245,12 @@ impl Store {
         Ok(())
     }
 
-    pub fn get_latest_snapshot(&self, session_id: &str, file_path: &str, snapshot_type: &str) -> Result<Option<String>> {
+    pub fn get_latest_snapshot(
+        &self,
+        session_id: &str,
+        file_path: &str,
+        snapshot_type: &str,
+    ) -> Result<Option<String>> {
         let mut stmt = self.conn.prepare(
             "SELECT content FROM file_snapshots WHERE session_id = ?1 AND file_path = ?2 AND snapshot_type = ?3 ORDER BY id DESC LIMIT 1"
         ).context("Failed to prepare file snapshot SELECT statement")?;

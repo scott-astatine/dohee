@@ -40,7 +40,7 @@ tokio-util = { version = "0.7", features = ["codec", "io"] }
 toml = "0.8"
 
 # Subcrate specific dependencies
-llama-cpp-2 = { version = "0.1.150", default-features = false }
+llama-cpp-2 = { version = "0.1.150", default-features = false, features = ["common", "cuda"] }
 minijinja = "2.12"
 landlock = "0.4"
 rusqlite = { version = "0.31", features = ["bundled"] }

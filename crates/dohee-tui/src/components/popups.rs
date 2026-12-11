@@ -1,13 +1,13 @@
+use crate::app::{InputMode, TuiApp};
+use crate::components::Component;
+use crate::theme::Theme;
 use anyhow::Result;
 use ratatui::{
+    Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Style},
     widgets::{Block, Borders, Clear, List, ListItem, ListState},
-    Frame,
 };
-use crate::components::Component;
-use crate::app::{TuiApp, InputMode};
-use crate::theme::Theme;
 
 pub struct PopupsComponent {
     theme: Theme,
@@ -34,9 +34,13 @@ impl Component for PopupsComponent {
             ];
 
             let palette = List::new(options)
-                .block(Block::default().borders(Borders::ALL).title(" Command Palette (Use j/k to select, Enter to apply) "))
+                .block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .title(" Command Palette (Use j/k to select, Enter to apply) "),
+                )
                 .highlight_style(Style::default().fg(Color::Black).bg(self.theme.c_cyan));
-                
+
             let mut pal_state = ListState::default();
             pal_state.select(Some(app.command_palette_selected));
             f.render_stateful_widget(palette, area, &mut pal_state);

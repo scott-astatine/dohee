@@ -16,9 +16,7 @@
 use anyhow::{Context, Result};
 use crossterm::event::{self, Event};
 use dohee_context::Message;
-use ratatui::{
-    layout::{Constraint, Direction, Layout},
-};
+use ratatui::layout::{Constraint, Direction, Layout};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,8 +27,8 @@ pub mod terminal;
 pub mod theme;
 pub mod worker;
 
-pub use app::{AgentMode, InputMode, TuiApp, TuiCommand};
 use action::Action;
+pub use app::{AgentMode, InputMode, TuiApp, TuiCommand};
 use components::Component;
 
 #[derive(Debug, Clone)]
@@ -48,11 +46,18 @@ pub async fn run_tui(
 
     // 2. Load LLM Backend singleton
     let backend_tup = dohee_infer::backend().context("Failed to get backend")?;
-    let gpu_layers = if config.backend == "cpu" { 0 } else { config.gpu_layers };
-    let model_path = config.model_path.clone().unwrap_or_else(|| std::path::PathBuf::from("models/Gemma-4e3bu-ag.gguf"));
+    let gpu_layers = if config.backend == "cpu" {
+        0
+    } else {
+        config.gpu_layers
+    };
+    let model_path = config
+        .model_path
+        .clone()
+        .unwrap_or_else(|| std::path::PathBuf::from("models/Gemma-4e3bu-ag.gguf"));
     let model = dohee_infer::DoheeModel::new(backend_tup, &model_path, gpu_layers)
         .context("Failed to load model")?;
-        
+
     let model_ref: &'static dohee_infer::DoheeModel = Box::leak(Box::new(model));
     let backend_ref = backend_tup; // &'static LlamaBackend
 
@@ -70,7 +75,9 @@ pub async fn run_tui(
     registry.register(std::sync::Arc::new(dohee_tools::EditFileTool));
     registry.register(std::sync::Arc::new(dohee_tools::ListDirTool));
     registry.register(std::sync::Arc::new(dohee_tools::GrepTool));
-    registry.register(std::sync::Arc::new(dohee_tools::RunShellTool::new(sandbox_policy.clone())));
+    registry.register(std::sync::Arc::new(dohee_tools::RunShellTool::new(
+        sandbox_policy.clone(),
+    )));
     registry.register(std::sync::Arc::new(dohee_tools::ListSymbolsTool));
     registry.register(std::sync::Arc::new(dohee_tools::FindDefinitionTool));
 
@@ -82,10 +89,14 @@ pub async fn run_tui(
         .unwrap_or_else(|| "qwen2.5".to_string());
     let sandbox_desc = config.sandbox_policy.clone();
     let limit = config.ctx_size as usize;
-    
+
     let mut worker = worker::AgentWorker::spawn(config, registry, model_ref, backend_ref)
         .context("Failed to spawn background agent worker")?;
-    let app_state = Arc::new(tokio::sync::Mutex::new(TuiApp::new(model_name, sandbox_desc, limit)));
+    let app_state = Arc::new(tokio::sync::Mutex::new(TuiApp::new(
+        model_name,
+        sandbox_desc,
+        limit,
+    )));
 
     // 5. Spawn keyboard/resize event reader thread
     let (event_tx, mut event_rx) = tokio::sync::mpsc::unbounded_channel::<TuiEvent>();
@@ -253,11 +264,20 @@ async fn dispatch_action(
             if let Some(tx) = current_tool_approve_tx.take() {
                 let _ = tx.send(approved);
             }
-            app.status = if approved { "Approved tool execution".to_string() } else { "Denied tool execution".to_string() };
+            app.status = if approved {
+                "Approved tool execution".to_string()
+            } else {
+                "Denied tool execution".to_string()
+            };
             app.input_mode = InputMode::Normal;
             app.pending_approval = None;
         }
-        Action::UpdateConfig { temp, seed, ctx_size, sandbox_policy } => {
+        Action::UpdateConfig {
+            temp,
+            seed,
+            ctx_size,
+            sandbox_policy,
+        } => {
             let _ = worker.ui_cmd_tx.send(TuiCommand::UpdateConfig {
                 temp,
                 seed,

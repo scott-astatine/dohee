@@ -1,5 +1,5 @@
-use dohee_core::AgentEvent;
 use crate::TuiCommand;
+use dohee_core::AgentEvent;
 
 pub struct AgentWorker {
     pub ui_cmd_tx: tokio::sync::mpsc::UnboundedSender<TuiCommand>,
@@ -55,7 +55,10 @@ impl AgentWorker {
 
             while let Some(cmd) = ui_cmd_rx.recv().await {
                 match cmd {
-                    TuiCommand::SubmitPrompt { prompt: _, messages } => {
+                    TuiCommand::SubmitPrompt {
+                        prompt: _,
+                        messages,
+                    } => {
                         let mut agent = dohee_core::Agent::new(
                             model_ref,
                             backend_ref,
@@ -65,53 +68,57 @@ impl AgentWorker {
                         );
                         agent.temperature = temp;
                         agent.seed = seed;
-                        agent.use_grammar = true;
+                        agent.use_grammar = false;
                         agent.silent = true;
 
-                        let (event_inner_tx, mut event_inner_rx) = tokio::sync::mpsc::unbounded_channel::<AgentEvent>();
+                        let (event_inner_tx, mut event_inner_rx) =
+                            tokio::sync::mpsc::unbounded_channel::<AgentEvent>();
                         agent.event_tx = Some(event_inner_tx);
 
                         let agent_event_tx_inner = agent_event_tx_clone.clone();
 
-                        let mut join_handle = tokio::task::spawn_blocking(move || {
+                        tokio::spawn(async move {
                             let mut messages = messages;
-                            let rt = tokio::runtime::Handle::current();
-                            let _ = rt.block_on(async {
-                                agent.run_turn_loop(&mut messages, ctx_size, None).await
-                            });
+                            let _ = agent.run_turn_loop(&mut messages, ctx_size, None).await;
                         });
 
-                        loop {
-                            tokio::select! {
-                                Some(event) = event_inner_rx.recv() => {
-                                    match event {
-                                        AgentEvent::ToolRequest { name, args, approve_tx } => {
-                                            let (fwd_tx, fwd_rx) = tokio::sync::oneshot::channel::<bool>();
-                                            let _ = agent_event_tx_inner.send(AgentEvent::ToolRequest {
-                                                name,
-                                                args,
-                                                approve_tx: fwd_tx,
-                                            });
-                                            let approved = fwd_rx.await.unwrap_or(false);
-                                            let _ = approve_tx.send(approved);
-                                        }
-                                        other => {
-                                            let _ = agent_event_tx_inner.send(other);
-                                        }
-                                    }
+                        while let Some(event) = event_inner_rx.recv().await {
+                            match event {
+                                AgentEvent::ToolRequest { name, args, approve_tx } => {
+                                    let (fwd_tx, fwd_rx) = tokio::sync::oneshot::channel::<bool>();
+                                    let _ = agent_event_tx_inner.send(AgentEvent::ToolRequest {
+                                        name,
+                                        args,
+                                        approve_tx: fwd_tx,
+                                    });
+                                    let approved = fwd_rx.await.unwrap_or(false);
+                                    let _ = approve_tx.send(approved);
                                 }
-                                _ = &mut join_handle => {
-                                    break;
+                                other => {
+                                    let _ = agent_event_tx_inner.send(other);
                                 }
                             }
                         }
                         let _ = agent_event_tx_inner.send(AgentEvent::Finished);
                     }
-                    TuiCommand::UpdateConfig { temp: t, seed: s, ctx_size: c, sandbox_policy: sp } => {
-                        if let Some(val) = t { temp = val; }
-                        if let Some(val) = s { seed = val; }
-                        if let Some(val) = c { ctx_size = val; }
-                        if let Some(val) = sp { sandbox_policy = val; }
+                    TuiCommand::UpdateConfig {
+                        temp: t,
+                        seed: s,
+                        ctx_size: c,
+                        sandbox_policy: sp,
+                    } => {
+                        if let Some(val) = t {
+                            temp = val;
+                        }
+                        if let Some(val) = s {
+                            seed = val;
+                        }
+                        if let Some(val) = c {
+                            ctx_size = val;
+                        }
+                        if let Some(val) = sp {
+                            sandbox_policy = val;
+                        }
                     }
                 }
             }

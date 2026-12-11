@@ -1,10 +1,10 @@
 use anyhow::{Context, Result};
+pub use dohee_context::{Message, Session};
+use dohee_infer as do_infer;
 use regex::Regex;
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
-use dohee_infer as do_infer;
-pub use dohee_context::{Message, Session};
 
 #[derive(Debug, Clone)]
 pub struct ParsedToolCall {
@@ -62,26 +62,29 @@ pub fn system_prompt(tools: &[Arc<dyn dohee_tools::Tool>]) -> String {
 
     prompt.push_str("5. Run a shell command in the workspace:\n");
     prompt.push_str("<run_shell>command</run_shell>\n\n");
-    
+
     prompt.push_str("6. Find AST definition of a symbol across files:\n");
     prompt.push_str("<find_definition>symbol</find_definition> or <find_definition path=\"path\">symbol</find_definition>\n\n");
-    
+
     prompt.push_str("7. List top-level symbols in a file:\n");
     prompt.push_str("<list_symbols>path</list_symbols>\n\n");
 
     prompt.push_str("Available tools details:\n");
     for tool in tools {
         prompt.push_str(&format!("- **{}**: {}\n", tool.name(), tool.description()));
-        prompt.push_str(&format!("  Parameters schema: {}\n", serde_json::to_string(&tool.parameters_schema()).unwrap()));
+        prompt.push_str(&format!(
+            "  Parameters schema: {}\n",
+            serde_json::to_string(&tool.parameters_schema()).unwrap()
+        ));
     }
-    
+
     prompt.push_str("\nRules for Tool Use:\n");
     prompt.push_str("- Output only ONE tool invocation per turn when performing file edits or running commands, unless they are independent reads.\n");
     prompt.push_str("- Always use paths relative to the current working directory.\n");
     prompt.push_str("- Provide clear explanations before using tools, but let the tool block be the main actionable output.\n");
     prompt.push_str("- Once you invoke a tool, STOP generating text. Dohee will execute the tool, capture the output, and present it to you in the next turn.\n");
     prompt.push_str("- Once the tool output is presented to you, synthesize the retrieved information and output a final response summarizing the findings to answer the user's original request.\n");
-    
+
     prompt
 }
 
@@ -92,7 +95,9 @@ pub trait SystemContextProvider: Send + Sync {
 
 pub struct GitStatusProvider;
 impl SystemContextProvider for GitStatusProvider {
-    fn name(&self) -> &'static str { "git_status" }
+    fn name(&self) -> &'static str {
+        "git_status"
+    }
     fn generate(&self, workspace: &Path) -> String {
         let output = std::process::Command::new("git")
             .arg("status")
@@ -115,7 +120,9 @@ impl SystemContextProvider for GitStatusProvider {
 
 pub struct CwdProvider;
 impl SystemContextProvider for CwdProvider {
-    fn name(&self) -> &'static str { "cwd" }
+    fn name(&self) -> &'static str {
+        "cwd"
+    }
     fn generate(&self, workspace: &Path) -> String {
         workspace.display().to_string()
     }
@@ -123,7 +130,9 @@ impl SystemContextProvider for CwdProvider {
 
 pub struct DateProvider;
 impl SystemContextProvider for DateProvider {
-    fn name(&self) -> &'static str { "date" }
+    fn name(&self) -> &'static str {
+        "date"
+    }
     fn generate(&self, _workspace: &Path) -> String {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -135,23 +144,25 @@ impl SystemContextProvider for DateProvider {
 
 pub struct OsProvider;
 impl SystemContextProvider for OsProvider {
-    fn name(&self) -> &'static str { "os" }
+    fn name(&self) -> &'static str {
+        "os"
+    }
     fn generate(&self, _workspace: &Path) -> String {
         format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH)
     }
 }
 
-
-
 pub fn parse_tool_calls(text: &str) -> Vec<ParsedToolCall> {
     let mut calls = Vec::new();
-     let list_re = Regex::new(r"(?s)<list_dir>(.*?)</list_dir>").unwrap();
+    let list_re = Regex::new(r"(?s)<list_dir>(.*?)</list_dir>").unwrap();
     let read_re = Regex::new(r"(?s)<read_file>(.*?)</read_file>").unwrap();
-    let write_re = Regex::new(r#"(?s)<write_file\s+path=["'](.*?)["']>(.*?)</write_file>"#).unwrap();
+    let write_re =
+        Regex::new(r#"(?s)<write_file\s+path=["'](.*?)["']>(.*?)</write_file>"#).unwrap();
     let edit_re = Regex::new(r#"(?s)<edit_file\s+path=["'](.*?)["']>(.*?)</edit_file>"#).unwrap();
     let run_re = Regex::new(r"(?s)<run_shell>(.*?)</run_shell>").unwrap();
     let run_cmd_re = Regex::new(r"(?s)<run_command>(.*?)</run_command>").unwrap();
-    let find_def_re = Regex::new(r#"(?s)<find_definition\s+path=["'](.*?)["']>(.*?)</find_definition>"#).unwrap();
+    let find_def_re =
+        Regex::new(r#"(?s)<find_definition\s+path=["'](.*?)["']>(.*?)</find_definition>"#).unwrap();
     let find_def_simple_re = Regex::new(r"(?s)<find_definition>(.*?)</find_definition>").unwrap();
     let list_sym_re = Regex::new(r"(?s)<list_symbols>(.*?)</list_symbols>").unwrap();
 
@@ -174,7 +185,7 @@ pub fn parse_tool_calls(text: &str) -> Vec<ParsedToolCall> {
             });
         }
     }
-    
+
     // Read file
     for cap in read_re.captures_iter(text) {
         calls.push(ParsedToolCall {
@@ -191,7 +202,7 @@ pub fn parse_tool_calls(text: &str) -> Vec<ParsedToolCall> {
             });
         }
     }
-    
+
     // Write file
     for cap in write_re.captures_iter(text) {
         calls.push(ParsedToolCall {
@@ -204,14 +215,20 @@ pub fn parse_tool_calls(text: &str) -> Vec<ParsedToolCall> {
     for cap in edit_re.captures_iter(text) {
         let path = cap[1].trim().to_string();
         let inner = &cap[2];
-        let find = find_re.captures(inner).map(|c| c[1].to_string()).unwrap_or_default();
-        let replace = replace_re.captures(inner).map(|c| c[1].to_string()).unwrap_or_default();
+        let find = find_re
+            .captures(inner)
+            .map(|c| c[1].to_string())
+            .unwrap_or_default();
+        let replace = replace_re
+            .captures(inner)
+            .map(|c| c[1].to_string())
+            .unwrap_or_default();
         calls.push(ParsedToolCall {
             name: "edit_file".to_string(),
             args: serde_json::json!({ "path": path, "find": find, "replace": replace }),
         });
     }
-    
+
     // Run shell
     for cap in run_re.captures_iter(text) {
         calls.push(ParsedToolCall {
@@ -235,7 +252,10 @@ pub fn parse_tool_calls(text: &str) -> Vec<ParsedToolCall> {
     }
     for cap in find_def_simple_re.captures_iter(text) {
         let symbol = cap[1].trim().to_string();
-        if !calls.iter().any(|c| c.name == "find_definition" && c.args["symbol"] == symbol) {
+        if !calls
+            .iter()
+            .any(|c| c.name == "find_definition" && c.args["symbol"] == symbol)
+        {
             calls.push(ParsedToolCall {
                 name: "find_definition".to_string(),
                 args: serde_json::json!({ "symbol": symbol, "path": "." }),
@@ -250,7 +270,7 @@ pub fn parse_tool_calls(text: &str) -> Vec<ParsedToolCall> {
             args: serde_json::json!({ "path": cap[1].trim() }),
         });
     }
-    
+
     calls
 }
 
@@ -261,7 +281,7 @@ pub fn validate_formatting(text: &str) -> Option<String> {
         ("<run_shell>", "</run_shell>"),
         ("<run_command>", "</run_command>"),
     ];
-    
+
     for (open, close) in tags {
         if text.contains(open) && !text.contains(close) {
             return Some(format!(
@@ -276,10 +296,13 @@ pub fn validate_formatting(text: &str) -> Option<String> {
 fn ask_user_approval(tool_name: &str, args: &serde_json::Value) -> bool {
     println!("\n⚠️  [DOHEE] TOOL APPROVAL REQUIRED:");
     println!("Tool:  {}", tool_name);
-    println!("Args:  {}", serde_json::to_string_pretty(args).unwrap_or_default());
+    println!(
+        "Args:  {}",
+        serde_json::to_string_pretty(args).unwrap_or_default()
+    );
     print!("Approve execution? [y/N]: ");
     let _ = std::io::stdout().flush();
-    
+
     let mut input = String::new();
     if std::io::stdin().read_line(&mut input).is_ok() {
         let trimmed = input.trim().to_lowercase();
@@ -312,25 +335,37 @@ impl<'a> Agent<'a> {
         }
     }
 
-    pub async fn run_turn_loop(&self, messages: &mut Vec<Message>, ctx_size: u32, threads: Option<i32>) -> Result<()> {
+    pub async fn run_turn_loop(
+        &self,
+        messages: &mut Vec<Message>,
+        ctx_size: u32,
+        threads: Option<i32>,
+    ) -> Result<()> {
         let mut turn = 0;
-        
+
         loop {
             if turn >= self.max_turns {
                 if !self.silent {
-                    println!("[Agent] Maximum turn count reached ({}). Stopping.", self.max_turns);
+                    println!(
+                        "[Agent] Maximum turn count reached ({}). Stopping.",
+                        self.max_turns
+                    );
                 }
                 if let Some(ref tx) = self.event_tx {
                     let _ = tx.send(AgentEvent::Finished);
                 }
                 break;
             }
-            
+
             if !self.silent {
                 println!("\n[Agent] Running turn {}/{}...", turn + 1, self.max_turns);
             }
             if let Some(ref tx) = self.event_tx {
-                let _ = tx.send(AgentEvent::Status(format!("Turn {}/{}...", turn + 1, self.max_turns)));
+                let _ = tx.send(AgentEvent::Status(format!(
+                    "Turn {}/{}...",
+                    turn + 1,
+                    self.max_turns
+                )));
             }
 
             // 1. Prune old tool outputs to free context space
@@ -343,15 +378,18 @@ impl<'a> Agent<'a> {
             }
             let token_count = dohee_context::count_tokens(self.model, &prompt);
             let limit = ctx_size.saturating_sub(512) as usize;
-            
+
             if token_count > limit {
                 if !self.silent {
-                    println!("[Agent] Context token count ({} tokens) approaching limit ({} tokens). Compacting history...", token_count, limit);
+                    println!(
+                        "[Agent] Context token count ({} tokens) approaching limit ({} tokens). Compacting history...",
+                        token_count, limit
+                    );
                 }
                 if let Some(ref tx) = self.event_tx {
                     let _ = tx.send(AgentEvent::Status("Compacting history...".to_string()));
                 }
-                
+
                 let mut compaction_gen = 0;
                 if let Err(e) = dohee_context::compact_history(
                     self.backend,
@@ -374,10 +412,13 @@ impl<'a> Agent<'a> {
 
             let mut completion = String::new();
             {
-                let mut session = do_infer::InferenceSession::new(self.backend, self.model, ctx_size, threads)
-                    .context("Failed to construct inference session")?;
-                session.advance(self.model, &prompt).context("Failed to process prompt")?;
-                         let mut sampler = if self.use_grammar {
+                let mut session =
+                    do_infer::InferenceSession::new(self.backend, self.model, ctx_size, threads)
+                        .context("Failed to construct inference session")?;
+                session
+                    .advance(self.model, &prompt)
+                    .context("Failed to process prompt")?;
+                let mut sampler = if self.use_grammar {
                     let grammar_str = r#"
 root ::= (text | tool-call)*
 text ::= ([^<] | "<" [^lrewf/] | "<e" [^d] | "<r" [^eu] | "<l" [^i] | "<w" [^r] | "<f" [^i])+
@@ -396,17 +437,22 @@ list-symbols ::= "<list_symbols>" path "</list_symbols>"
                 } else {
                     do_infer::default_sampler(self.seed, self.temperature)
                 };
-                
+
                 if !self.silent {
                     print!("Response: ");
                     std::io::stdout().flush()?;
                 }
-                
+
                 if let Some(ref tx) = self.event_tx {
-                    let _ = tx.send(AgentEvent::Status("Model generating response...".to_string()));
+                    let _ = tx.send(AgentEvent::Status(
+                        "Model generating response...".to_string(),
+                    ));
                 }
- 
-                while let Some(piece) = session.sample_next(self.model, &mut sampler).context("Failed to sample next token")? {
+
+                while let Some(piece) = session
+                    .sample_next(self.model, &mut sampler)
+                    .context("Failed to sample next token")?
+                {
                     if !self.silent {
                         print!("{}", piece);
                         std::io::stdout().flush()?;
@@ -415,7 +461,7 @@ list-symbols ::= "<list_symbols>" path "</list_symbols>"
                     if let Some(ref tx) = self.event_tx {
                         let _ = tx.send(AgentEvent::Token(piece.clone()));
                     }
- 
+
                     // Stop sampling if turn-end or closed tool call is produced
                     if completion.contains("<|im_end|>")
                         || completion.contains("<end_of_turn>")
@@ -474,7 +520,9 @@ list-symbols ::= "<list_symbols>" path "</list_symbols>"
                     dohee_sandbox::SandboxPolicy::DangerFullAccess => false,
                     _ => {
                         // Under sandboxed modes, write or shell operations require confirmation
-                        call.name == "write_file" || call.name == "edit_file" || call.name == "run_shell"
+                        call.name == "write_file"
+                            || call.name == "edit_file"
+                            || call.name == "run_shell"
                     }
                 };
 
@@ -499,7 +547,10 @@ list-symbols ::= "<list_symbols>" path "</list_symbols>"
                         println!("[Agent] Tool call '{}' denied by user.", call.name);
                     }
                     if let Some(ref tx) = self.event_tx {
-                        let _ = tx.send(AgentEvent::Status(format!("Tool '{}' execution denied.", call.name)));
+                        let _ = tx.send(AgentEvent::Status(format!(
+                            "Tool '{}' execution denied.",
+                            call.name
+                        )));
                     }
                     messages.push(Message {
                         role: "tool".to_string(),
@@ -513,7 +564,10 @@ list-symbols ::= "<list_symbols>" path "</list_symbols>"
                     println!("[Agent] Executing '{}'...", call.name);
                 }
                 if let Some(ref tx) = self.event_tx {
-                    let _ = tx.send(AgentEvent::Status(format!("Executing tool '{}'...", call.name)));
+                    let _ = tx.send(AgentEvent::Status(format!(
+                        "Executing tool '{}'...",
+                        call.name
+                    )));
                 }
                 if let Some(tool) = self.registry.get(&call.name) {
                     match tool.execute(call.args.clone()).await {
@@ -596,8 +650,11 @@ mod tests {
                 name: None,
             },
         ];
-        
-        let renderer = dohee_prompt::JinjaRenderer::new(dohee_prompt::PromptTemplate::Builtin("chatml".to_string())).unwrap();
+
+        let renderer = dohee_prompt::JinjaRenderer::new(dohee_prompt::PromptTemplate::Builtin(
+            "chatml".to_string(),
+        ))
+        .unwrap();
         let prompt = renderer.render(&messages, true).unwrap();
         println!("DEBUG_PROMPT_RENDERED: {:?}", prompt);
         assert!(prompt.contains("<|im_start|>system\nsys prompt<|im_end|>"));
@@ -609,7 +666,7 @@ mod tests {
     fn test_parse_tool_calls() {
         let text = "Thinking...\n<run_shell>cargo test</run_shell>\nAnd <write_file path=\"test.rs\">fn main() {}</write_file>";
         let calls = parse_tool_calls(text);
-        
+
         assert_eq!(calls.len(), 2);
         assert_eq!(calls[0].name, "write_file");
         assert_eq!(calls[0].args["path"], "test.rs");

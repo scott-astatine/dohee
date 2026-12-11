@@ -49,10 +49,14 @@ pub struct TuiApp {
     pub sandbox_desc: String,
     pub tokens_used: usize,
     pub tokens_limit: usize,
-    pub pending_approval: Option<(String, serde_json::Value, tokio::sync::oneshot::Sender<bool>)>,
+    pub pending_approval: Option<(
+        String,
+        serde_json::Value,
+        tokio::sync::oneshot::Sender<bool>,
+    )>,
     pub command_palette_selected: usize,
     pub finished: bool,
-    
+
     // Autocomplete state
     pub autocomplete_prefix: Option<String>,
     pub autocomplete_matches: Vec<String>,
@@ -86,14 +90,72 @@ impl TuiApp {
         }
     }
 
+    pub fn compute_autocomplete_matches(&self, input: &str) -> Vec<String> {
+        let trimmed = input.trim();
+        let parts: Vec<&str> = trimmed.split_whitespace().collect();
+
+        if input.starts_with("/config set ") {
+            if parts.len() >= 3 {
+                let key = parts[2];
+                match key {
+                    "backend" => {
+                        let opts = vec!["cuda", "vulkan", "cpu"];
+                        return opts
+                            .into_iter()
+                            .map(|o| format!("/config set backend {}", o))
+                            .filter(|cmd| cmd.starts_with(input))
+                            .collect();
+                    }
+                    "sandbox" | "sandbox_policy" => {
+                        let opts = vec!["WorkspaceWrite", "ReadOnly", "DangerFullAccess"];
+                        return opts
+                            .into_iter()
+                            .map(|o| format!("/config set sandbox {}", o))
+                            .filter(|cmd| cmd.starts_with(input))
+                            .collect();
+                    }
+                    "chat_template" | "template" => {
+                        let opts = vec!["chatml"];
+                        return opts
+                            .into_iter()
+                            .map(|o| format!("/config set chat_template {}", o))
+                            .filter(|cmd| cmd.starts_with(input))
+                            .collect();
+                    }
+                    "model" | "model_path" => {
+                        let mut matches = Vec::new();
+                        let models_dir = std::path::Path::new("models");
+                        if models_dir.exists() && models_dir.is_dir() {
+                            if let Ok(entries) = std::fs::read_dir(models_dir) {
+                                for entry in entries.flatten() {
+                                    let path = entry.path();
+                                    if path.is_file() && path.extension().map_or(false, |e| e == "gguf") {
+                                        matches.push(format!("/config set model_path {}", path.to_string_lossy()));
+                                    }
+                                }
+                            }
+                        }
+                        let filtered: Vec<String> = matches.into_iter().filter(|m| m.starts_with(input)).collect();
+                        if !filtered.is_empty() {
+                            return filtered;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        crate::components::composer::SLASH_COMMANDS
+            .iter()
+            .filter(|cmd| cmd.starts_with(input))
+            .map(|cmd| cmd.to_string())
+            .collect()
+    }
+
     pub fn cycle_autocomplete(&mut self) {
         if self.autocomplete_prefix.is_none() {
             self.autocomplete_prefix = Some(self.input_buf.clone());
-            let matches: Vec<String> = crate::components::composer::SLASH_COMMANDS
-                .iter()
-                .filter(|cmd| cmd.starts_with(&self.input_buf))
-                .map(|cmd| cmd.to_string())
-                .collect();
+            let matches = self.compute_autocomplete_matches(&self.input_buf);
             if matches.is_empty() {
                 self.autocomplete_prefix = None;
                 return;
@@ -146,12 +208,13 @@ impl TuiApp {
         if let (Some(start), Some(end)) = (self.visual_start, self.visual_end) {
             let min = start.min(end);
             let max = start.max(end);
-            let selected_text: Vec<String> = self.messages[min..=max.min(self.messages.len().saturating_sub(1))]
+            let selected_text: Vec<String> = self.messages
+                [min..=max.min(self.messages.len().saturating_sub(1))]
                 .iter()
                 .map(|m| format!("[{}]: {}", m.role, m.content))
                 .collect();
             let joined = selected_text.join("\n\n");
-            
+
             if let Ok(mut clipboard) = arboard::Clipboard::new() {
                 let _ = clipboard.set_text(joined);
                 self.status = format!("Yanked {} message(s) to clipboard", max - min + 1);
@@ -169,7 +232,11 @@ impl TuiApp {
             return;
         }
         for (i, msg) in self.messages.iter().enumerate() {
-            if msg.content.to_lowercase().contains(&self.search_buf.to_lowercase()) {
+            if msg
+                .content
+                .to_lowercase()
+                .contains(&self.search_buf.to_lowercase())
+            {
                 self.search_matches.push(i);
             }
         }
@@ -189,7 +256,11 @@ impl TuiApp {
         self.search_match_idx = (self.search_match_idx + 1) % self.search_matches.len();
         let target = self.search_matches[self.search_match_idx];
         self.list_state.select(Some(target));
-        self.status = format!("Match {}/{}", self.search_match_idx + 1, self.search_matches.len());
+        self.status = format!(
+            "Match {}/{}",
+            self.search_match_idx + 1,
+            self.search_matches.len()
+        );
     }
 
     pub async fn handle_slash_command(
@@ -224,10 +295,26 @@ Available TUI Commands:
                 });
             }
             "/config" => {
-                if parts.len() >= 4 && parts[1] == "set" {
+                if parts.len() >= 2 && parts[1] == "set" {
+                    if parts.len() < 4 {
+                        self.add_message(Message {
+                            role: "system".to_string(),
+                            content: "Usage: /config set <key> <value>\nSupported keys: model_path, backend, gpu_layers, ctx_size, temperature, seed, sandbox, chat_template".to_string(),
+                            name: None,
+                        });
+                        return Ok(());
+                    }
+
                     let key = parts[2];
                     let val = parts[3];
-                    
+
+                    // Save to local .dohee.toml file permanently
+                    let save_res = dohee_config::PartialConfig::update_key_in_file(
+                        std::path::Path::new(".dohee.toml"),
+                        key,
+                        val,
+                    );
+
                     match key {
                         "temperature" | "temp" => {
                             if let Ok(t) = val.parse::<f32>() {
@@ -240,7 +327,7 @@ Available TUI Commands:
                                 self.status = format!("Updated temperature to {}", t);
                                 self.add_message(Message {
                                     role: "system".to_string(),
-                                    content: format!("Configuration updated: temperature = {}", t),
+                                    content: format!("Configuration updated & saved to .dohee.toml: temperature = {}", t),
                                     name: None,
                                 });
                             }
@@ -256,7 +343,7 @@ Available TUI Commands:
                                 self.status = format!("Updated seed to {}", s);
                                 self.add_message(Message {
                                     role: "system".to_string(),
-                                    content: format!("Configuration updated: seed = {}", s),
+                                    content: format!("Configuration updated & saved to .dohee.toml: seed = {}", s),
                                     name: None,
                                 });
                             }
@@ -270,18 +357,20 @@ Available TUI Commands:
                                     sandbox_policy: None,
                                 });
                                 self.tokens_limit = c as usize;
-                                self.status = format!("Updated context size limit to {}", c);
+                                self.status = format!("Updated context limit to {}", c);
                                 self.add_message(Message {
                                     role: "system".to_string(),
-                                    content: format!("Configuration updated: context size limit = {}", c),
+                                    content: format!("Configuration updated & saved to .dohee.toml: context limit = {}", c),
                                     name: None,
                                 });
                             }
                         }
-                        "sandbox" => {
+                        "sandbox" | "sandbox_policy" => {
                             let policy = match val {
                                 "ReadOnly" => Some(dohee_sandbox::SandboxPolicy::ReadOnly),
-                                "DangerFullAccess" => Some(dohee_sandbox::SandboxPolicy::DangerFullAccess),
+                                "DangerFullAccess" => {
+                                    Some(dohee_sandbox::SandboxPolicy::DangerFullAccess)
+                                }
                                 _ => Some(dohee_sandbox::SandboxPolicy::WorkspaceWrite {
                                     root: std::env::current_dir().unwrap_or_default(),
                                 }),
@@ -297,7 +386,25 @@ Available TUI Commands:
                                 self.status = format!("Updated sandbox policy to {}", val);
                                 self.add_message(Message {
                                     role: "system".to_string(),
-                                    content: format!("Configuration updated: sandbox policy = {}", val),
+                                    content: format!("Configuration updated & saved to .dohee.toml: sandbox policy = {}", val),
+                                    name: None,
+                                });
+                            }
+                        }
+                        "model" | "model_path" | "backend" | "gpu_layers" | "gpu" | "chat_template" | "template" => {
+                            if let Err(e) = save_res {
+                                self.add_message(Message {
+                                    role: "system".to_string(),
+                                    content: format!("Error updating config: {:?}", e),
+                                    name: None,
+                                });
+                            } else {
+                                self.add_message(Message {
+                                    role: "system".to_string(),
+                                    content: format!(
+                                        "Configuration updated & saved to .dohee.toml: {} = {}.\n(Note: Changes to model, backend, or template will take effect on next launch).",
+                                        key, val
+                                    ),
                                     name: None,
                                 });
                             }
@@ -305,14 +412,14 @@ Available TUI Commands:
                         _ => {
                             self.add_message(Message {
                                 role: "system".to_string(),
-                                content: format!("Unknown configuration property '{}'. Use temperature, seed, ctx_size, or sandbox.", key),
+                                content: format!("Unknown configuration key '{}'. Supported keys: model_path, backend, gpu_layers, ctx_size, temperature, seed, sandbox, chat_template.", key),
                                 name: None,
                             });
                         }
                     }
                 } else {
                     let config_text = format!(
-                        "Current Configuration:\n  Model Name: {}\n  Sandbox Policy: {}\n  Token Limit: {}\n  Tokens Used: {}",
+                        "Current Configuration:\n  Model Path/Name: {}\n  Sandbox Policy:  {}\n  Token Limit:     {}\n  Tokens Used:     {}\n\nTo update settings permanently:\n  1. Run `/config set <key> <val>` inside TUI (saves to .dohee.toml)\n  2. Edit `.dohee.toml` or `~/.config/dohee/config.toml` directly\n  3. Pass CLI flags (`dohee --model <path> --backend cuda`)",
                         self.model_name, self.sandbox_desc, self.tokens_limit, self.tokens_used
                     );
                     self.add_message(Message {
@@ -331,8 +438,12 @@ Available TUI Commands:
                         for entry in entries {
                             if let Ok(entry) = entry {
                                 let path = entry.path();
-                                if path.is_file() && path.extension().map_or(false, |e| e == "gguf") {
-                                    list.push_str(&format!("  - {}\n", path.file_name().unwrap().to_string_lossy()));
+                                if path.is_file() && path.extension().map_or(false, |e| e == "gguf")
+                                {
+                                    list.push_str(&format!(
+                                        "  - {}\n",
+                                        path.file_name().unwrap().to_string_lossy()
+                                    ));
                                 }
                             }
                         }
@@ -353,7 +464,9 @@ Available TUI Commands:
             "/sessions" => {
                 let home = std::env::var("HOME").ok();
                 let config_dir = home.map(|h| std::path::PathBuf::from(h).join(".config/dohee"));
-                let db_path = config_dir.unwrap_or_else(|| std::path::PathBuf::from(".")).join("sessions.db");
+                let db_path = config_dir
+                    .unwrap_or_else(|| std::path::PathBuf::from("."))
+                    .join("sessions.db");
 
                 if let Ok(store) = dohee_store::Store::open(db_path) {
                     if let Ok(sessions) = store.list_sessions() {
@@ -392,8 +505,11 @@ Available TUI Commands:
                 } else {
                     let session_id = parts[1];
                     let home = std::env::var("HOME").ok();
-                    let config_dir = home.map(|h| std::path::PathBuf::from(h).join(".config/dohee"));
-                    let db_path = config_dir.unwrap_or_else(|| std::path::PathBuf::from(".")).join("sessions.db");
+                    let config_dir =
+                        home.map(|h| std::path::PathBuf::from(h).join(".config/dohee"));
+                    let db_path = config_dir
+                        .unwrap_or_else(|| std::path::PathBuf::from("."))
+                        .join("sessions.db");
 
                     if let Ok(store) = dohee_store::Store::open(db_path) {
                         if let Ok(Some(session)) = store.load_session(session_id) {
@@ -419,16 +535,18 @@ Available TUI Commands:
             "/doctor" => {
                 let mut report = String::new();
                 report.push_str("Dohee Diagnostics System Doctor:\n");
-                report.push_str(&format!("  - OS Platform: {} ({})\n", std::env::consts::OS, std::env::consts::ARCH));
+                report.push_str(&format!(
+                    "  - OS Platform: {} ({})\n",
+                    std::env::consts::OS,
+                    std::env::consts::ARCH
+                ));
 
-                #[cfg(feature = "cuda")]
-                report.push_str("  - Hardware Acceleration: CUDA (Enabled)\n");
-                #[cfg(feature = "vulkan")]
-                report.push_str("  - Hardware Acceleration: Vulkan (Enabled)\n");
-                #[cfg(not(any(feature = "cuda", feature = "vulkan")))]
-                report.push_str("  - Hardware Acceleration: CPU (Fall-back)\n");
+                report.push_str("  - Hardware Acceleration: Dynamic (CUDA / Vulkan / CPU auto)\n");
 
-                report.push_str(&format!("  - Current Sandbox Policy: {}\n", self.sandbox_desc));
+                report.push_str(&format!(
+                    "  - Current Sandbox Policy: {}\n",
+                    self.sandbox_desc
+                ));
                 report.push_str(&format!("  - Token Limit: {}\n", self.tokens_limit));
 
                 self.add_message(Message {
@@ -441,10 +559,11 @@ Available TUI Commands:
                 self.status = "Building AST index in background...".to_string();
                 self.add_message(Message {
                     role: "system".to_string(),
-                    content: "Triggered AST indexing. Refreshing tree-sitter workspace cache.".to_string(),
+                    content: "Triggered AST indexing. Refreshing tree-sitter workspace cache."
+                        .to_string(),
                     name: None,
                 });
-                
+
                 if let Ok(exe) = std::env::current_exe() {
                     tokio::spawn(async move {
                         let _ = tokio::process::Command::new(exe)
@@ -463,5 +582,30 @@ Available TUI Commands:
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_compute_autocomplete_matches() {
+        let app = TuiApp::new(
+            "test-model".to_string(),
+            "WorkspaceWrite".to_string(),
+            8192,
+        );
+
+        let matches = app.compute_autocomplete_matches("/config set b");
+        assert!(matches.contains(&"/config set backend".to_string()));
+
+        let matches_backend = app.compute_autocomplete_matches("/config set backend ");
+        assert!(matches_backend.contains(&"/config set backend cuda".to_string()));
+        assert!(matches_backend.contains(&"/config set backend vulkan".to_string()));
+        assert!(matches_backend.contains(&"/config set backend cpu".to_string()));
+
+        let matches_sandbox = app.compute_autocomplete_matches("/config set sandbox ");
+        assert!(matches_sandbox.contains(&"/config set sandbox DangerFullAccess".to_string()));
     }
 }

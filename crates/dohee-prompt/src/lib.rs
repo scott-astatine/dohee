@@ -37,10 +37,8 @@ impl JinjaRenderer {
     pub fn new(source: PromptTemplate) -> Result<Self> {
         let template_str = match source {
             PromptTemplate::Embedded(tpl) => tpl,
-            PromptTemplate::External(path) => {
-                std::fs::read_to_string(&path)
-                    .with_context(|| format!("Failed to read external template from {:?}", path))?
-            }
+            PromptTemplate::External(path) => std::fs::read_to_string(&path)
+                .with_context(|| format!("Failed to read external template from {:?}", path))?,
             PromptTemplate::Builtin(name) => {
                 if name == "chatml" {
                     DEFAULT_CHAT_TEMPLATE.to_string()
@@ -51,16 +49,22 @@ impl JinjaRenderer {
         };
 
         let mut env = minijinja::Environment::new();
-        
+
         // Register standard custom filters with accurate semantics
         env.add_filter("strip_thinking", |val: String| -> String {
             let re = regex::Regex::new(r"(?s)<thinking>.*?</thinking>").unwrap();
             re.replace_all(&val, "").into_owned()
         });
-        
-        env.add_filter("raise_exception", |msg: String| -> Result<String, minijinja::Error> {
-            Err(minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, msg))
-        });
+
+        env.add_filter(
+            "raise_exception",
+            |msg: String| -> Result<String, minijinja::Error> {
+                Err(minijinja::Error::new(
+                    minijinja::ErrorKind::InvalidOperation,
+                    msg,
+                ))
+            },
+        );
 
         env.add_template_owned("chat".to_string(), template_str.clone())
             .context("Failed to compile Jinja template")?;
@@ -74,14 +78,20 @@ impl JinjaRenderer {
 
 impl PromptRenderer for JinjaRenderer {
     fn render(&self, messages: &[Message], add_generation_prompt: bool) -> Result<String> {
-        let tmpl = self.env.get_template("chat")
+        let tmpl = self
+            .env
+            .get_template("chat")
             .context("Jinja chat template not compiled in env")?;
 
         let mut processed: Vec<serde_json::Value> = Vec::new();
         for m in messages {
             let role = if m.role == "tool" { "user" } else { &m.role };
             let content = if m.role == "tool" {
-                format!("[Tool Output ({}): {}]", m.name.as_deref().unwrap_or("unknown"), m.content)
+                format!(
+                    "[Tool Output ({}): {}]",
+                    m.name.as_deref().unwrap_or("unknown"),
+                    m.content
+                )
             } else {
                 m.content.clone()
             };
@@ -100,10 +110,12 @@ impl PromptRenderer for JinjaRenderer {
             }));
         }
 
-        let rendered = tmpl.render(minijinja::context! {
-            messages => processed,
-            add_generation_prompt => add_generation_prompt,
-        }).context("Failed to render prompt template via minijinja")?;
+        let rendered = tmpl
+            .render(minijinja::context! {
+                messages => processed,
+                add_generation_prompt => add_generation_prompt,
+            })
+            .context("Failed to render prompt template via minijinja")?;
 
         Ok(rendered)
     }

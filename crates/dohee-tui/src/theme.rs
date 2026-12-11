@@ -1,4 +1,4 @@
-use ratatui::style::{Color, Style, Modifier};
+use ratatui::style::{Color, Modifier, Style};
 
 pub struct Theme {
     pub c_cyan: Color,
@@ -10,7 +10,7 @@ pub struct Theme {
     pub c_header_bg: Color,
     pub c_composer_bg: Color,
     pub c_footer_bg: Color,
-    
+
     pub style_user: Style,
     pub style_assistant: Style,
     pub style_system: Style,
@@ -39,7 +39,7 @@ impl Default for Theme {
             c_header_bg,
             c_composer_bg,
             c_footer_bg,
-            
+
             style_user: Style::default().fg(c_cyan).add_modifier(Modifier::BOLD),
             style_assistant: Style::default().fg(c_green),
             style_system: Style::default().fg(c_subtext),

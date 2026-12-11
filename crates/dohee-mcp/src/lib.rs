@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::process::Stdio;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -26,20 +26,20 @@ impl McpConnection {
     pub async fn send_request(&mut self, method: &str, params: Value) -> Result<Value> {
         self.request_id += 1;
         let id = self.request_id;
-        
+
         let request = json!({
             "jsonrpc": "2.0",
             "id": id,
             "method": method,
             "params": params
         });
-        
+
         let mut req_str = request.to_string();
         req_str.push('\n');
-        
+
         self.stdin.write_all(req_str.as_bytes()).await?;
         self.stdin.flush().await?;
-        
+
         let mut line = String::new();
         loop {
             line.clear();
@@ -47,13 +47,13 @@ impl McpConnection {
             if bytes_read == 0 {
                 anyhow::bail!("MCP server disconnected");
             }
-            
+
             if let Ok(resp) = serde_json::from_str::<Value>(&line) {
                 if resp.get("id").is_none() {
                     // Skip logs/notifications
                     continue;
                 }
-                
+
                 if resp["id"].as_i64() == Some(id) {
                     if let Some(error) = resp.get("error") {
                         anyhow::bail!("MCP server error: {}", error);
@@ -79,26 +79,31 @@ impl McpClient {
             .stderr(Stdio::null())
             .spawn()
             .with_context(|| format!("Failed to spawn MCP server '{}'", command))?;
-            
+
         let stdin = child.stdin.take().context("Failed to open stdin")?;
         let stdout = child.stdout.take().context("Failed to open stdout")?;
-        
+
         let mut connection = McpConnection {
             stdin,
             stdout_reader: BufReader::new(stdout),
             request_id: 0,
         };
-        
+
         // Protocol handshake
-        connection.send_request("initialize", json!({
-            "protocolVersion": "2024-11-05",
-            "capabilities": {},
-            "clientInfo": {
-                "name": "dohee",
-                "version": "0.1.0"
-            }
-        })).await?;
-        
+        connection
+            .send_request(
+                "initialize",
+                json!({
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {
+                        "name": "dohee",
+                        "version": "0.1.0"
+                    }
+                }),
+            )
+            .await?;
+
         let initialized_notification = json!({
             "jsonrpc": "2.0",
             "method": "notifications/initialized"
@@ -107,16 +112,23 @@ impl McpClient {
         req_str.push('\n');
         connection.stdin.write_all(req_str.as_bytes()).await?;
         connection.stdin.flush().await?;
-        
+
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
             _child: child,
         })
     }
-    
+
     pub async fn list_tools(&self) -> Result<Vec<McpToolInfo>> {
-        let result = self.connection.lock().await.send_request("tools/list", json!({})).await?;
-        let tools_val = result.get("tools").context("Missing 'tools' field in list response")?;
+        let result = self
+            .connection
+            .lock()
+            .await
+            .send_request("tools/list", json!({}))
+            .await?;
+        let tools_val = result
+            .get("tools")
+            .context("Missing 'tools' field in list response")?;
         let tools: Vec<McpToolInfo> = serde_json::from_value(tools_val.clone())?;
         Ok(tools)
     }
@@ -155,24 +167,34 @@ impl dohee_tools::Tool for McpTool {
     fn name(&self) -> &'static str {
         self.tool_name
     }
-    
+
     fn description(&self) -> &'static str {
         self.tool_desc
     }
-    
+
     fn parameters_schema(&self) -> Value {
         self.schema.clone()
     }
-    
+
     async fn execute(&self, args: Value) -> Result<dohee_tools::ToolOutput> {
-        let result = self.connection.lock().await.send_request("tools/call", json!({
-            "name": self.raw_name,
-            "arguments": args
-        })).await?;
-        
-        let content_arr = result.get("content").context("Missing content in tool call response")?;
+        let result = self
+            .connection
+            .lock()
+            .await
+            .send_request(
+                "tools/call",
+                json!({
+                    "name": self.raw_name,
+                    "arguments": args
+                }),
+            )
+            .await?;
+
+        let content_arr = result
+            .get("content")
+            .context("Missing content in tool call response")?;
         let mut output = String::new();
-        
+
         if let Some(arr) = content_arr.as_array() {
             for item in arr {
                 if let Some(text) = item.get("text").and_then(|t| t.as_str()) {
@@ -180,7 +202,7 @@ impl dohee_tools::Tool for McpTool {
                 }
             }
         }
-        
+
         Ok(dohee_tools::ToolOutput::new(output))
     }
 }

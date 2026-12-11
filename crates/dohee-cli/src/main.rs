@@ -8,13 +8,17 @@ use dohee_store as do_store;
 use dohee_tools as do_tools;
 use dohee_tools::Tool;
 use llama_cpp_2::llama_backend::LlamaBackend;
+use sha2::Digest;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use sha2::Digest;
 
 #[derive(Parser, Debug)]
-#[command(name = "dohee", version = "0.1.0", about = "A local-first AI coding agent. No cloud required.")]
+#[command(
+    name = "dohee",
+    version = "0.1.0",
+    about = "A local-first AI coding agent. No cloud required."
+)]
 struct Cli {
     /// Path to GGUF model file
     #[arg(short, long)]
@@ -90,7 +94,9 @@ fn get_db_path() -> Result<PathBuf> {
     if let Some(ref dir) = config_dir {
         fs::create_dir_all(dir)?;
     }
-    Ok(config_dir.unwrap_or_else(|| PathBuf::from(".")).join("sessions.db"))
+    Ok(config_dir
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("sessions.db"))
 }
 
 async fn run_agent_session(
@@ -100,15 +106,24 @@ async fn run_agent_session(
     no_grammar: bool,
 ) -> Result<()> {
     // Validate model path exists first
-    config.validate().context("Configuration validation failed")?;
-    let model_path = config.model_path.as_ref().context("Model path not specified")?;
+    config
+        .validate()
+        .context("Configuration validation failed")?;
+    let model_path = config
+        .model_path
+        .as_ref()
+        .context("Model path not specified")?;
 
     println!("[Agent] Initializing backend...");
     let backend = LlamaBackend::init().context("Failed to initialize llama.cpp backend")?;
 
     println!("[Agent] Loading model from {}...", model_path.display());
     #[cfg(any(feature = "cuda", feature = "vulkan"))]
-    let gpu_layers = if config.backend == "cpu" { 0 } else { config.gpu_layers };
+    let gpu_layers = if config.backend == "cpu" {
+        0
+    } else {
+        config.gpu_layers
+    };
     #[cfg(not(any(feature = "cuda", feature = "vulkan")))]
     let gpu_layers = 0;
 
@@ -132,7 +147,9 @@ async fn run_agent_session(
     registry.register(Arc::new(do_tools::EditFileTool));
     registry.register(Arc::new(do_tools::ListDirTool));
     registry.register(Arc::new(do_tools::GrepTool));
-    registry.register(Arc::new(do_tools::RunShellTool::new(sandbox_policy.clone())));
+    registry.register(Arc::new(do_tools::RunShellTool::new(
+        sandbox_policy.clone(),
+    )));
     registry.register(Arc::new(do_tools::FindDefinitionTool));
     registry.register(Arc::new(do_tools::ListSymbolsTool));
 
@@ -140,11 +157,14 @@ async fn run_agent_session(
     let has_system = session.messages.iter().any(|m| m.role == "system");
     if !has_system {
         let sys_prompt = do_core::system_prompt(&registry.list());
-        session.messages.insert(0, do_core::Message {
-            role: "system".to_string(),
-            content: sys_prompt,
-            name: None,
-        });
+        session.messages.insert(
+            0,
+            do_core::Message {
+                role: "system".to_string(),
+                content: sys_prompt,
+                name: None,
+            },
+        );
     }
 
     // 4. Resolve template source
@@ -163,8 +183,10 @@ async fn run_agent_session(
         );
     };
 
-    let renderer = Arc::new(dohee_prompt::JinjaRenderer::new(template_source)
-        .context("Failed to initialize Jinja chat template renderer")?);
+    let renderer = Arc::new(
+        dohee_prompt::JinjaRenderer::new(template_source)
+            .context("Failed to initialize Jinja chat template renderer")?,
+    );
 
     // 5. Instantiate Agent
     let mut agent = do_core::Agent::new(&model, &backend, registry, sandbox_policy, renderer);
@@ -173,7 +195,9 @@ async fn run_agent_session(
     agent.use_grammar = !no_grammar;
 
     println!("[Agent] Starting turn loop for session '{}'...", session_id);
-    agent.run_turn_loop(&mut session.messages, config.ctx_size, config.threads).await?;
+    agent
+        .run_turn_loop(&mut session.messages, config.ctx_size, config.threads)
+        .await?;
 
     // 5. Save session
     let db_path = get_db_path()?;
@@ -203,7 +227,8 @@ async fn main() -> Result<()> {
         global_path.as_deref(),
         local_path.as_deref(),
         cli_overrides,
-    ).context("Failed to load layered configuration")?;
+    )
+    .context("Failed to load layered configuration")?;
 
     // Determine the command
     let command_to_run = if let Some(cmd) = cli.command {
@@ -227,7 +252,7 @@ async fn main() -> Result<()> {
                     .unwrap()
                     .as_secs()
             );
-            
+
             let mut session = do_core::Session {
                 messages: Vec::new(),
                 created_at: std::time::SystemTime::now()
@@ -295,7 +320,7 @@ async fn main() -> Result<()> {
             let db_path = get_db_path()?;
             let store = do_store::Store::open(db_path)?;
             let loaded = store.load_session(&session_id)?;
-            
+
             if let Some(session) = loaded {
                 run_agent_session(&config, &session_id, session, cli.no_grammar).await?;
             } else {
@@ -314,7 +339,10 @@ async fn main() -> Result<()> {
                 if model_path.exists() {
                     println!("OK (Exists at: {})", model_path.display());
                 } else {
-                    println!("ERROR (Path specified but file not found: {})", model_path.display());
+                    println!(
+                        "ERROR (Path specified but file not found: {})",
+                        model_path.display()
+                    );
                 }
             } else {
                 println!("WARNING (No model path specified in configuration)");
@@ -340,7 +368,10 @@ async fn main() -> Result<()> {
                         println!("OK (Landlock is supported and active on this kernel)");
                     }
                     Err(e) => {
-                        println!("WARNING (Landlock not supported or failed to initialize: {:?})", e);
+                        println!(
+                            "WARNING (Landlock not supported or failed to initialize: {:?})",
+                            e
+                        );
                     }
                 }
             }
@@ -356,7 +387,11 @@ async fn main() -> Result<()> {
             let mut store = do_store::Store::open(db_path)?;
             let mut indexed_count = 0;
 
-            for entry in ignore::WalkBuilder::new(&path).hidden(false).parents(true).build() {
+            for entry in ignore::WalkBuilder::new(&path)
+                .hidden(false)
+                .parents(true)
+                .build()
+            {
                 let entry = match entry {
                     Ok(e) => e,
                     Err(_) => continue,
@@ -365,7 +400,7 @@ async fn main() -> Result<()> {
                 if entry_path.is_file() && entry_path.extension().map_or(false, |ext| ext == "rs") {
                     if let Ok(source) = fs::read_to_string(entry_path) {
                         let hash = format!("{:x}", sha2::Sha256::digest(source.as_bytes()));
-                        
+
                         // Check cached index
                         let cached = store.get_symbol_index(&entry_path.to_string_lossy())?;
                         if let Some((cached_hash, _)) = cached {
@@ -376,9 +411,11 @@ async fn main() -> Result<()> {
 
                         // Parse file AST
                         let sym_tool = do_tools::ListSymbolsTool;
-                        let sym_res = sym_tool.execute(serde_json::json!({
-                            "path": entry_path.to_string_lossy()
-                        })).await?;
+                        let sym_res = sym_tool
+                            .execute(serde_json::json!({
+                                "path": entry_path.to_string_lossy()
+                            }))
+                            .await?;
 
                         store.save_symbol_index(
                             &entry_path.to_string_lossy(),
@@ -389,7 +426,10 @@ async fn main() -> Result<()> {
                     }
                 }
             }
-            println!("Successfully indexed/refreshed {} source files in AST store.", indexed_count);
+            println!(
+                "Successfully indexed/refreshed {} source files in AST store.",
+                indexed_count
+            );
         }
         None => {
             println!("No subcommand or prompt provided. Run 'dohee --help' for details.");

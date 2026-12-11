@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use landlock::{
-    Access, AccessFs, PathBeneath, PathFd, RestrictionStatus, Ruleset, RulesetAttr,
-    RulesetCreatedAttr, ABI,
+    ABI, Access, AccessFs, PathBeneath, PathFd, RestrictionStatus, Ruleset, RulesetAttr,
+    RulesetCreatedAttr,
 };
 use std::path::PathBuf;
 
@@ -17,9 +17,7 @@ pub struct Sandbox;
 pub fn check_support() -> Result<()> {
     let abi = ABI::V1;
     let access_all = AccessFs::from_all(abi);
-    Ruleset::default()
-        .handle_access(access_all)?
-        .create()?;
+    Ruleset::default().handle_access(access_all)?.create()?;
     Ok(())
 }
 
@@ -53,7 +51,8 @@ impl Sandbox {
                 let access_write = AccessFs::from_write(abi);
 
                 let root_fd = PathFd::new("/").context("Failed to open '/' for sandboxing")?;
-                let workspace_fd = PathFd::new(root).context("Failed to open workspace root for write sandboxing")?;
+                let workspace_fd = PathFd::new(root)
+                    .context("Failed to open workspace root for write sandboxing")?;
 
                 let status = Ruleset::default()
                     .handle_access(access_all)?
@@ -88,7 +87,9 @@ mod tests {
         let workspace_root = temp_workspace.path().to_path_buf();
         let outside_dir = temp_outside.path().to_path_buf();
 
-        let policy = SandboxPolicy::WorkspaceWrite { root: workspace_root.clone() };
+        let policy = SandboxPolicy::WorkspaceWrite {
+            root: workspace_root.clone(),
+        };
 
         // Apply sandbox (this will affect the current test thread/process)
         let status = Sandbox::apply(&policy)?;
@@ -107,7 +108,7 @@ mod tests {
         // 2. Verify writing outside the workspace fails with PermissionDenied
         let outside_file = outside_dir.join("outside.txt");
         let write_result = fs::write(outside_file, "outside");
-        
+
         assert!(
             write_result.is_err(),
             "Expected write outside workspace to fail, but it succeeded!"

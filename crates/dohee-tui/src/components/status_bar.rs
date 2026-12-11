@@ -1,13 +1,8 @@
-use anyhow::Result;
-use ratatui::{
-    layout::Rect,
-    style::Style,
-    widgets::Paragraph,
-    Frame,
-};
-use crate::components::Component;
 use crate::app::TuiApp;
+use crate::components::Component;
 use crate::theme::Theme;
+use anyhow::Result;
+use ratatui::{Frame, layout::Rect, style::Style, widgets::Paragraph};
 
 const SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
@@ -36,8 +31,15 @@ impl Component for StatusBarComponent {
             "".to_string()
         };
 
-        let status_bar = Paragraph::new(format!("  Status: {}{}  │  q: Exit  │  Ctrl+p: Commands", spinner_char, app.status))
-            .style(Style::default().bg(self.theme.c_footer_bg).fg(self.theme.c_subtext));
+        let status_bar = Paragraph::new(format!(
+            "  Status: {}{}  │  q: Exit  │  Ctrl+p: Commands",
+            spinner_char, app.status
+        ))
+        .style(
+            Style::default()
+                .bg(self.theme.c_footer_bg)
+                .fg(self.theme.c_subtext),
+        );
         f.render_widget(status_bar, rect);
         Ok(())
     }

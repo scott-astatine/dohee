@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tokio::sync::mpsc::UnboundedSender;
 use thiserror::Error;
+use tokio::sync::mpsc::UnboundedSender;
 
 #[derive(Error, Debug)]
 pub enum EngineError {
@@ -114,8 +114,8 @@ pub struct DoheeEngine {
 
 impl DoheeEngine {
     pub fn load(model_path: impl AsRef<Path>, config: EngineConfig) -> Result<Self, EngineError> {
-        let backend = dohee_infer::backend()
-            .map_err(|e| EngineError::BackendInitFailed(e.to_string()))?;
+        let backend =
+            dohee_infer::backend().map_err(|e| EngineError::BackendInitFailed(e.to_string()))?;
 
         let model = dohee_infer::DoheeModel::new(backend, model_path, config.gpu_layers)
             .map_err(|e| EngineError::ModelLoadFailed(e.to_string()))?;
@@ -133,9 +133,14 @@ impl DoheeEngine {
         &self.config
     }
 
-    pub fn create_session(&self, session_config: SessionConfig) -> Result<SessionHandle, EngineError> {
-        let permit = self.semaphore.clone().try_acquire_owned()
-            .map_err(|_| EngineError::SessionLimitExceeded(self.config.max_concurrent_sessions))?;
+    pub fn create_session(
+        &self,
+        session_config: SessionConfig,
+    ) -> Result<SessionHandle, EngineError> {
+        let permit =
+            self.semaphore.clone().try_acquire_owned().map_err(|_| {
+                EngineError::SessionLimitExceeded(self.config.max_concurrent_sessions)
+            })?;
 
         let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel::<SessionCommand>();
         let model = Arc::clone(&self.model);
@@ -168,7 +173,7 @@ impl DoheeEngine {
                 match cmd {
                     SessionCommand::RunTurn { prompt, event_tx } => {
                         let _ = event_tx.send(AgentEvent::Status("Processing turn...".to_string()));
-                        
+
                         // Execute prompt advancement
                         if let Err(e) = session.advance(&model, &prompt) {
                             let _ = event_tx.send(AgentEvent::Error(e.to_string()));
@@ -178,7 +183,10 @@ impl DoheeEngine {
                             continue;
                         }
 
-                        let mut sampler = dohee_infer::default_sampler(session_config.seed, session_config.temperature);
+                        let mut sampler = dohee_infer::default_sampler(
+                            session_config.seed,
+                            session_config.temperature,
+                        );
                         let mut turn_cancelled = false;
 
                         // Token generation loop
@@ -206,7 +214,9 @@ impl DoheeEngine {
                             FinishReason::Stop
                         };
 
-                        let _ = event_tx.send(AgentEvent::Finished { reason: finish_reason });
+                        let _ = event_tx.send(AgentEvent::Finished {
+                            reason: finish_reason,
+                        });
                     }
                     SessionCommand::Cancel => {
                         // Cancel current turn

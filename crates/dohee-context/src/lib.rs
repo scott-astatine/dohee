@@ -2,7 +2,8 @@ use anyhow::Result;
 pub use dohee_prompt::{Message, Session};
 
 pub fn count_tokens(model: &dohee_infer::DoheeModel, text: &str) -> usize {
-    model.tokenize(text, llama_cpp_2::model::AddBos::Never)
+    model
+        .tokenize(text, llama_cpp_2::model::AddBos::Never)
         .map(|t| t.len())
         .unwrap_or(0)
 }
@@ -14,7 +15,7 @@ pub fn prune_old_tool_outputs(messages: &mut [Message]) {
             last_tool_idx = Some(i);
         }
     }
-    
+
     if let Some(last_idx) = last_tool_idx {
         for (i, msg) in messages.iter_mut().enumerate() {
             if msg.role == "tool" && i < last_idx {
@@ -22,7 +23,11 @@ pub fn prune_old_tool_outputs(messages: &mut [Message]) {
                     let truncated_len = 500;
                     let original_len = msg.content.len();
                     let summary = if msg.content.len() > truncated_len {
-                        format!("{}\n... [Pruned old tool output, original size: {} chars]", &msg.content[..truncated_len], original_len)
+                        format!(
+                            "{}\n... [Pruned old tool output, original size: {} chars]",
+                            &msg.content[..truncated_len],
+                            original_len
+                        )
                     } else {
                         msg.content.clone()
                     };
@@ -42,16 +47,25 @@ pub fn compact_history(
     renderer: &dyn dohee_prompt::PromptRenderer,
 ) -> Result<()> {
     *compaction_gen += 1;
-    
+
     if messages.len() <= 4 {
         return Ok(()); // Nothing to compact
     }
-    
+
     let system_msg = messages.first().cloned();
-    let last_few = messages.iter().skip(messages.len() - 3).cloned().collect::<Vec<_>>();
-    
-    let mid_messages = messages.iter().skip(1).take(messages.len() - 4).cloned().collect::<Vec<_>>();
-    
+    let last_few = messages
+        .iter()
+        .skip(messages.len() - 3)
+        .cloned()
+        .collect::<Vec<_>>();
+
+    let mid_messages = messages
+        .iter()
+        .skip(1)
+        .take(messages.len() - 4)
+        .cloned()
+        .collect::<Vec<_>>();
+
     // Model-agnostic summarizer instructions represented as standard conversation turn
     let summarizer_messages = vec![
         Message {
@@ -71,18 +85,18 @@ pub fn compact_history(
             name: None,
         }
     ];
-    
+
     let prompt = renderer.render(&summarizer_messages, true)?;
-    
+
     let mut session = dohee_infer::InferenceSession::new(backend, model, ctx_size, None)?;
     session.advance(model, &prompt)?;
-    
+
     let mut sampler = dohee_infer::default_sampler(1234, 0.2);
     let mut summary = String::new();
     while let Some(piece) = session.sample_next(model, &mut sampler)? {
         summary.push_str(&piece);
     }
-    
+
     let mut new_messages = Vec::new();
     if let Some(sys) = system_msg {
         new_messages.push(sys);
@@ -96,7 +110,7 @@ pub fn compact_history(
         name: None,
     });
     new_messages.extend(last_few);
-    
+
     *messages = new_messages;
     Ok(())
 }

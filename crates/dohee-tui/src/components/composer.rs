@@ -1,20 +1,27 @@
+use crate::action::Action;
+use crate::app::{InputMode, TuiApp};
+use crate::components::Component;
+use crate::theme::Theme;
 use anyhow::Result;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
+    Frame,
     layout::Rect,
     style::Style,
     widgets::{Block, Borders, Paragraph, Wrap},
-    Frame,
 };
-use crate::components::Component;
-use crate::app::{TuiApp, InputMode};
-use crate::action::Action;
-use crate::theme::Theme;
 
 pub const SLASH_COMMANDS: &[&str] = &[
     "/help",
     "/config",
-    "/config set",
+    "/config set model_path",
+    "/config set backend",
+    "/config set gpu_layers",
+    "/config set ctx_size",
+    "/config set temperature",
+    "/config set seed",
+    "/config set sandbox",
+    "/config set chat_template",
     "/models",
     "/sessions",
     "/resume",
@@ -45,9 +52,7 @@ impl Component for ComposerComponent {
                 KeyCode::Char('v') | KeyCode::Char('V') => {
                     Ok(Some(Action::SetInputMode(InputMode::Visual)))
                 }
-                KeyCode::Char('/') => {
-                    Ok(Some(Action::SetInputMode(InputMode::Search)))
-                }
+                KeyCode::Char('/') => Ok(Some(Action::SetInputMode(InputMode::Search))),
                 KeyCode::Char('p') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                     Ok(Some(Action::SetInputMode(InputMode::CommandPalette)))
                 }
@@ -121,7 +126,9 @@ impl Component for ComposerComponent {
             },
             InputMode::Approval => match key.code {
                 KeyCode::Char('y') | KeyCode::Char('Y') => Ok(Some(Action::ApproveTool(true))),
-                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => Ok(Some(Action::ApproveTool(false))),
+                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                    Ok(Some(Action::ApproveTool(false)))
+                }
                 _ => Ok(None),
             },
             InputMode::Visual => match key.code {
@@ -181,7 +188,7 @@ impl Component for ComposerComponent {
             .style(Style::default().fg(mode_color))
             .block(input_block)
             .wrap(Wrap { trim: false });
-            
+
         f.render_widget(input, rect);
         Ok(())
     }

@@ -2,9 +2,9 @@ use anyhow::{Context, Result};
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::LlamaBatch;
-use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::model::AddBos;
 use llama_cpp_2::model::LlamaModel;
+use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::sampling::LlamaSampler;
 use std::num::NonZeroU32;
 use std::path::Path;
@@ -36,20 +36,14 @@ pub struct DoheeModel {
 
 impl DoheeModel {
     pub fn new(backend: &LlamaBackend, path: impl AsRef<Path>, gpu_layers: u32) -> Result<Self> {
-        #[allow(unused_mut)]
         let mut model_params = LlamaModelParams::default();
-        #[cfg(any(feature = "cuda", feature = "vulkan"))]
-        {
-            if gpu_layers > 0 {
-                model_params = model_params.with_n_gpu_layers(gpu_layers);
-            }
+        if gpu_layers > 0 {
+            model_params = model_params.with_n_gpu_layers(gpu_layers);
         }
-        // Silence warning if features are disabled
-        let _ = gpu_layers;
 
         let model = LlamaModel::load_from_file(backend, path, &model_params)
             .context("Failed to load llama model from file")?;
-        
+
         Ok(Self { model })
     }
 
@@ -61,13 +55,23 @@ impl DoheeModel {
         self.model.n_ctx_train()
     }
 
-    pub fn tokenize(&self, text: &str, add_bos: AddBos) -> Result<Vec<llama_cpp_2::token::LlamaToken>> {
-        self.model.str_to_token(text, add_bos)
+    pub fn tokenize(
+        &self,
+        text: &str,
+        add_bos: AddBos,
+    ) -> Result<Vec<llama_cpp_2::token::LlamaToken>> {
+        self.model
+            .str_to_token(text, add_bos)
             .context("Failed to tokenize text")
     }
 
-    pub fn token_to_piece(&self, token: llama_cpp_2::token::LlamaToken, decoder: &mut encoding_rs::Decoder) -> Result<String> {
-        self.model.token_to_piece(token, decoder, true, None)
+    pub fn token_to_piece(
+        &self,
+        token: llama_cpp_2::token::LlamaToken,
+        decoder: &mut encoding_rs::Decoder,
+    ) -> Result<String> {
+        self.model
+            .token_to_piece(token, decoder, true, None)
             .context("Failed to decode token to piece")
     }
 
@@ -84,7 +88,12 @@ pub struct InferenceSession<'a> {
 }
 
 impl<'a> InferenceSession<'a> {
-    pub fn new(backend: &'a LlamaBackend, model: &'a DoheeModel, ctx_size: u32, threads: Option<i32>) -> Result<Self> {
+    pub fn new(
+        backend: &'a LlamaBackend,
+        model: &'a DoheeModel,
+        ctx_size: u32,
+        threads: Option<i32>,
+    ) -> Result<Self> {
         let mut ctx_params = LlamaContextParams::default();
         if ctx_size > 0 {
             ctx_params = ctx_params.with_n_ctx(Some(NonZeroU32::new(ctx_size).unwrap()));
@@ -94,12 +103,14 @@ impl<'a> InferenceSession<'a> {
             ctx_params = ctx_params.with_n_threads(t);
         }
 
-        let ctx = model.model.new_context(backend, ctx_params)
+        let ctx = model
+            .model
+            .new_context(backend, ctx_params)
             .context("Failed to create context")?;
-        
+
         let batch_size = if ctx_size > 0 { ctx_size } else { 2048 };
         let batch = LlamaBatch::new(batch_size as usize, 1);
-        
+
         Ok(Self {
             ctx,
             batch,
@@ -114,21 +125,31 @@ impl<'a> InferenceSession<'a> {
             return Ok(());
         }
 
-        self.batch.clear();
-        let last_index = (tokens.len() - 1) as i32;
-        for (i, token) in tokens.into_iter().enumerate() {
-            let is_last = i as i32 == last_index;
-            self.batch.add(token, self.n_past + i as i32, &[0], is_last)?;
+        let chunk_size = 512;
+        for chunk in tokens.chunks(chunk_size) {
+            self.batch.clear();
+            let last_index = (chunk.len() - 1) as i32;
+            for (i, &token) in chunk.iter().enumerate() {
+                let is_last = i as i32 == last_index;
+                self.batch
+                    .add(token, self.n_past + i as i32, &[0], is_last)?;
+            }
+
+            self.ctx
+                .decode(&mut self.batch)
+                .context("Failed to decode prompt batch chunk")?;
+
+            self.n_past += chunk.len() as i32;
         }
 
-        self.ctx.decode(&mut self.batch)
-            .context("Failed to decode prompt batch")?;
-
-        self.n_past += self.batch.n_tokens();
         Ok(())
     }
 
-    pub fn sample_next(&mut self, model: &DoheeModel, sampler: &mut LlamaSampler) -> Result<Option<String>> {
+    pub fn sample_next(
+        &mut self,
+        model: &DoheeModel,
+        sampler: &mut LlamaSampler,
+    ) -> Result<Option<String>> {
         let token = sampler.sample(&self.ctx, self.batch.n_tokens() - 1);
         sampler.accept(token);
 
@@ -141,7 +162,8 @@ impl<'a> InferenceSession<'a> {
         self.batch.clear();
         self.batch.add(token, self.n_past, &[0], true)?;
 
-        self.ctx.decode(&mut self.batch)
+        self.ctx
+            .decode(&mut self.batch)
             .context("Failed to decode sampled token")?;
 
         self.n_past += 1;
@@ -169,7 +191,7 @@ pub fn grammar_sampler(
 ) -> Result<LlamaSampler> {
     let sampler = LlamaSampler::grammar(&model.model, grammar_str, "root")
         .context("Failed to construct grammar sampler")?;
-    
+
     if temperature <= 0.0 {
         Ok(LlamaSampler::chain_simple([
             sampler,
@@ -207,8 +229,10 @@ mod tests {
 
         let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
         for ptr in &results {
-            assert_eq!(*ptr, results[0], "All threads must receive identical LlamaBackend reference");
+            assert_eq!(
+                *ptr, results[0],
+                "All threads must receive identical LlamaBackend reference"
+            );
         }
     }
 }
-

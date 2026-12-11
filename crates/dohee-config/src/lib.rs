@@ -87,7 +87,43 @@ impl DoheeConfig {
             self.chat_template = Some(ct);
         }
     }
+}
 
+impl PartialConfig {
+    pub fn save_to_file(&self, path: &Path) -> Result<()> {
+        let content = toml::to_string_pretty(self)
+            .context("Failed to serialize configuration to TOML")?;
+        fs::write(path, content)
+            .with_context(|| format!("Failed to write configuration file: {}", path.display()))?;
+        Ok(())
+    }
+
+    pub fn update_key_in_file(path: &Path, key: &str, value: &str) -> Result<()> {
+        let mut partial = if path.exists() {
+            let content = fs::read_to_string(path)?;
+            toml::from_str::<PartialConfig>(&content).unwrap_or_default()
+        } else {
+            PartialConfig::default()
+        };
+
+        match key {
+            "model_path" | "model" => partial.model_path = Some(value.to_string()),
+            "backend" => partial.backend = Some(value.to_string()),
+            "ctx_size" | "context" => partial.ctx_size = value.parse().ok(),
+            "temperature" | "temp" => partial.temperature = value.parse().ok(),
+            "seed" => partial.seed = value.parse().ok(),
+            "gpu_layers" | "gpu" => partial.gpu_layers = value.parse().ok(),
+            "threads" => partial.threads = value.parse().ok(),
+            "sandbox_policy" | "sandbox" => partial.sandbox_policy = Some(value.to_string()),
+            "chat_template" | "template" => partial.chat_template = Some(value.to_string()),
+            _ => anyhow::bail!("Unknown configuration property '{}'", key),
+        }
+
+        partial.save_to_file(path)
+    }
+}
+
+impl DoheeConfig {
     pub fn load_layered(
         global_path: Option<&Path>,
         local_path: Option<&Path>,
@@ -98,10 +134,12 @@ impl DoheeConfig {
         // 1. Load global config
         if let Some(g_path) = global_path {
             if g_path.exists() {
-                let content = fs::read_to_string(g_path)
-                    .with_context(|| format!("Failed to read global config: {}", g_path.display()))?;
-                let partial: PartialConfig = toml::from_str(&content)
-                    .with_context(|| format!("Failed to parse global config: {}", g_path.display()))?;
+                let content = fs::read_to_string(g_path).with_context(|| {
+                    format!("Failed to read global config: {}", g_path.display())
+                })?;
+                let partial: PartialConfig = toml::from_str(&content).with_context(|| {
+                    format!("Failed to parse global config: {}", g_path.display())
+                })?;
                 config.merge(partial);
             }
         }
@@ -109,10 +147,12 @@ impl DoheeConfig {
         // 2. Load local config
         if let Some(l_path) = local_path {
             if l_path.exists() {
-                let content = fs::read_to_string(l_path)
-                    .with_context(|| format!("Failed to read local config: {}", l_path.display()))?;
-                let partial: PartialConfig = toml::from_str(&content)
-                    .with_context(|| format!("Failed to parse local config: {}", l_path.display()))?;
+                let content = fs::read_to_string(l_path).with_context(|| {
+                    format!("Failed to read local config: {}", l_path.display())
+                })?;
+                let partial: PartialConfig = toml::from_str(&content).with_context(|| {
+                    format!("Failed to parse local config: {}", l_path.display())
+                })?;
                 config.merge(partial);
             }
         }
@@ -179,15 +219,12 @@ mod tests {
             ..Default::default()
         };
 
-        let config = DoheeConfig::load_layered(
-            Some(global_file.path()),
-            Some(local_file.path()),
-            cli,
-        )?;
+        let config =
+            DoheeConfig::load_layered(Some(global_file.path()), Some(local_file.path()), cli)?;
 
         assert_eq!(config.backend, "cuda");
         assert_eq!(config.temperature, 0.7); // local overrides global
-        assert_eq!(config.ctx_size, 8192);   // cli overrides local
+        assert_eq!(config.ctx_size, 8192); // cli overrides local
 
         Ok(())
     }
@@ -200,5 +237,24 @@ mod tests {
         };
 
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn test_update_key_in_file() -> Result<()> {
+        let temp_file = NamedTempFile::new()?;
+        let path = temp_file.path();
+
+        PartialConfig::update_key_in_file(path, "backend", "cuda")?;
+        PartialConfig::update_key_in_file(path, "temperature", "0.7")?;
+        PartialConfig::update_key_in_file(path, "chat_template", "chatml")?;
+
+        let content = fs::read_to_string(path)?;
+        let loaded: PartialConfig = toml::from_str(&content)?;
+
+        assert_eq!(loaded.backend, Some("cuda".to_string()));
+        assert_eq!(loaded.temperature, Some(0.7));
+        assert_eq!(loaded.chat_template, Some("chatml".to_string()));
+
+        Ok(())
     }
 }

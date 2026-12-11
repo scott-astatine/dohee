@@ -10,6 +10,7 @@ name = "dohee"
 path = "src/main.rs"
 
 [features]
+default = ["cuda"]
 vulkan = ["dohee-infer/vulkan"]
 cuda = ["dohee-infer/cuda"]
 
